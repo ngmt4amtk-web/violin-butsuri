@@ -64,7 +64,7 @@ test('無音近傍のshapeは直線へ減衰',()=>{
 function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.url),'utf8')){
   const elements=new Map(),listeners={},connections=[],audioNodes=[];
   const element=id=>{
-    if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
+    if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{setProperty(k,v){this[k]=v}},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
     return elements.get(id);
   };
   function audio(name){const n={name,connect(next){connections.push([name,next.name]);return next},port:{postMessage(){}},gain:{},threshold:{},ratio:{},getFloatTimeDomainData(a){a.fill(.1)}};audioNodes.push(n);return n}
@@ -136,6 +136,32 @@ test('弓を動かしながら接点と別指の圧を変更',()=>{
  const h=appHarness(),fire=(id,type,e)=>h.element(id).events[type].forEach(f=>f(e));
  const e=h.event('', 'DIV',1);fire('#bowarea','pointerdown',e);fire('#pressure-fader','pointerdown',h.event('','DIV',2));
  fire('#bowarea','pointermove',{...e,clientX:550,clientY:200});assert.notEqual(h.read('beta'),.12);assert.notEqual(h.read('bow'),0);
- fire('#pressure-fader','input',{target:{value:'0.8'}});assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);
+ fire('#pressure-fader','pointermove',{...h.event('','DIV',2),clientY:60});assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);
  fire('#bowarea','wheel',{deltaY:-1,preventDefault(){}});assert.ok(h.read('pressure')>.8);
+});
+
+test('40msの時間重みで速度を推定し、反転時にゼロを横切る',()=>{
+ const h=appHarness();h.read('estimateSpeed(10,100)');assert.ok(h.read('estimatedSpeed')>.09);assert.ok(h.read('Math.abs(estimateSpeed(10,100))')>.012);
+ h.read('estimatedSpeed=0');for(let i=0;i<30;i++)h.read('estimateSpeed(48,16)');assert.ok(h.read('estimateSpeed(48,16)')>.399);
+ const values=[];for(let i=0;i<8;i++)values.push(h.read('estimateSpeed(-48,16)'));
+ assert.ok(values[0]>0&&values.at(-1)<0);assert.ok(values.some(v=>Math.abs(v)<.1));
+ const a=appHarness(),b=appHarness();for(let i=0;i<10;i++)a.read('estimateSpeed(2,10)');for(const dt of [3,17,8,22,5,15,30])b.read(`estimateSpeed(${.2*dt},${dt})`);assert.ok(Math.abs(a.read('estimatedSpeed')-b.read('estimatedSpeed'))<1e-12);
+});
+test('感圧は実際の変化で起動し、送信圧・横入力・ARIAを同期',()=>{
+ const h=appHarness();h.read('pressureInput({pressure:.3})');assert.equal(h.read('pressureActive'),false);
+ h.read('pressureInput({pressure:.3})');assert.equal(h.read('pressureActive'),false);
+ h.read('pressureInput({pressure:.7})');assert.equal(h.read('pressureActive'),true);assert.ok(Math.abs(h.read('sentPressure')-.745)<1e-9);
+ assert.equal(h.element('#pressure').value,h.read('sentPressure'));assert.equal(h.element('#pressure-fader')['aria-valuenow'],'0.74');
+ h.read('bowPointer=1;bowUp({pointerId:1})');assert.equal(h.read('sentPressure'),.5);assert.equal(h.read('pressureActive'),false);
+});
+test('圧フェーダーの高さ・別ID・全キーボード入力',()=>{
+ const h=appHarness(),f=h.element('#pressure-fader'),fire=(type,e)=>f.events[type].forEach(fn=>fn({...h.event('','DIV',2),...e}));
+ fire('pointerdown',{clientY:240});assert.ok(Math.abs(h.read('sentPressure')-.2)<1e-9);
+ fire('pointermove',{pointerId:3,clientY:0});assert.ok(Math.abs(h.read('sentPressure')-.2)<1e-9);
+ fire('pointermove',{clientY:60});assert.equal(h.read('sentPressure'),.8);
+ for(const [key,expected] of [['Home',0],['ArrowUp',.01],['PageUp',.11],['PageDown',.01],['End',1],['ArrowDown',.99]]){fire('keydown',{key});assert.ok(Math.abs(h.read('sentPressure')-expected)<1e-9)}
+});
+test('松脂音を有効にしても音程・ヘルムホルツ判定を維持',()=>{
+ const s=new BowedString(sr,440,.7),a=Float64Array.from({length:sr*2},()=>s.tick(.2,.5,.12,.1)+s.rosinOutput);
+ assert.equal(s.status,'よく鳴っている');assert.ok(Math.abs(cents(pitch(a,440),440))<5);
 });

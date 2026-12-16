@@ -50,6 +50,8 @@ class BowedString {
     this.history[this.hpos] = velocity; this.hpos = (this.hpos + 1) % this.history.length;
     this.count++;
     if (this.count % 1024 === 0) this.analyse(bow);
+    // Audible texture stays outside the friction loop, preserving its stick/slip regimes.
+    this.rosinOutput=(this.noiseLow-this.noiseBand)*rosin*.30;
     return bridge;
   }
   analyse(bow) {

@@ -28,19 +28,19 @@ try:
         browser = p.chromium.launch(channel='chrome', headless=True)
         try:
             for width, height in [(320, 700), (390, 844), (844, 390), (1280, 800)]:
-                page = browser.new_page(viewport={'width': width, 'height': height})
+                page = browser.new_page(viewport={'width': width, 'height': height}, has_touch=True)
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
                 try:
                     page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='networkidle')
-                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#start']:
+                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings', '#start']:
                         in_view(page, selector, width, height)
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'initial overflow {width}'
                     page.click('#start')
                     page.wait_for_selector('#start.ready', state='attached')
                     assert not page.locator('#start').is_visible(), 'start must disappear'
-                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#auto', '#mode', '#slow', '#pressure']:
+                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#auto', '#mode', '#slow', '#pressure', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings']:
                         in_view(page, selector, width, height)
                     # Same string as the open A; only its finger position changes.
                     box = page.locator('#fingerboard').bounding_box()
@@ -84,12 +84,32 @@ try:
                         page.keyboard.up('Space')
                         page.wait_for_timeout(150)
                         assert page.locator('#auto').get_attribute('aria-pressed') == 'false'
-                    # Simultaneous pointer IDs: move the bow, then adjust the pressure fader.
-                    page.mouse.move(x, y)
-                    page.mouse.down()
-                    page.locator('#pressure-fader').evaluate('(e) => { e.value = .8; e.dispatchEvent(new Event("input", {bubbles:true})); }')
-                    assert float(page.locator('#pressure').input_value()) == .8
-                    page.mouse.up()
+                    # Native two-touch sequence gives the bow and fader distinct pointerIds.
+                    cdp = page.context.new_cdp_session(page)
+                    fader = in_view(page, '#pressure-fader', width, height)
+                    fx = fader['x'] + fader['width'] / 2
+                    def touch(kind, points):
+                        cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+                    def point(ident, px, py):
+                        return {'id': ident, 'x': px, 'y': py, 'radiusX': 4, 'radiusY': 4, 'force': .5}
+                    bow_touch = point(11, x, y)
+                    touch('touchStart', [bow_touch])
+                    touch('touchStart', [bow_touch, point(22, fx, fader['y'] + fader['height'] * .8)])
+                    before = page.evaluate('window.__sentPressure')
+                    bow_touch = point(11, x + (12 if height > width else 0), y + (0 if height > width else 12))
+                    touch('touchMove', [bow_touch, point(22, fx, fader['y'] + fader['height'] * .2)])
+                    page.wait_for_timeout(80)
+                    after = page.evaluate('window.__sentPressure')
+                    assert after > before + .4, (before, after)
+                    page.wait_for_function('Math.abs(window.__workletPressure - window.__sentPressure) < .001')
+                    assert abs(float(page.locator('#pressure').input_value()) - after) < .01
+                    assert abs(float(page.locator('#pressure-fader').get_attribute('aria-valuenow')) - after) < .01
+                    assert page.evaluate('bowPointer !== null && pressurePointer !== null && bowPointer !== pressurePointer')
+                    assert page.evaluate('Math.abs(bow) > 0'), 'fader must leave bow active'
+                    touch('touchEnd', [bow_touch])
+                    assert page.evaluate('bowPointer !== null && pressurePointer === null')
+                    touch('touchEnd', [])
+                    cdp.detach()
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'overflow {width}'
                     assert not errors, errors
                     page.screenshot(path=str(shots / f'{width}x{height}.png'), full_page=True)

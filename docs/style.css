@@ -2,6 +2,32 @@
 @media (max-width:600px) and (orientation:portrait){main{padding:12px 14px 20px}h1{font-size:22px}.eyebrow{font-size:10px}#start{min-width:142px;font-size:15px;padding:8px}#hint{font-size:15px;margin:8px 0;line-height:1.4}.workspace{display:block}.live{min-height:62px;gap:8px}#note{font-size:23px}#cents{display:block;margin:0;font-size:13px}#status{font-size:15px;max-width:200px}.instrument{height:clamp(350px,calc(100svh - 315px),580px)}.controls{gap:8px;margin-top:10px;grid-template-columns:auto minmax(0,1fr);column-gap:10px}.strings{gap:4px}.strings button{width:44px;padding:6px}.pressure{gap:5px;font-size:15px;flex-wrap:wrap}.pressure input{min-width:45px}.pressure output{display:none}.actions{gap:5px}.actions button{font-size:15px}.analysis{margin-top:30px;border-left:0;border-top:1px solid var(--line);padding:20px 0 0}.readings{display:flex;gap:15px;justify-content:space-between}.readings>div{display:block;border:0;padding:0}.readings dd{margin-top:8px}.readings meter{width:36px}.diagram canvas{max-width:480px}.stage-caption{font-size:11px;bottom:5px;left:10px}}
 @media (orientation:landscape) and (max-height:500px){main{padding:8px 16px}header h1{font-size:21px}.eyebrow{display:none}#start{min-height:44px}#hint{margin:3px 0 5px;font-size:15px}.workspace{grid-template-columns:minmax(0,1fr) 230px;gap:16px}.live{min-height:42px}#note{font-size:22px}#cents{font-size:12px;margin-left:6px}#status{font-size:15px;max-width:180px}.instrument{height:calc(100svh - 230px);min-height:135px}.controls{gap:5px;margin-top:6px;column-gap:10px}.strings button{width:44px;padding:5px}.pressure{gap:5px}.pressure output{display:none}.actions button{font-size:15px;min-height:44px}.actions button span{display:none}.analysis{padding-left:14px}.analysis>h2{display:none}.readings{margin-bottom:12px}.readings>div{padding:5px 0}.readings dt{font-size:13px}.diagram h2{font-size:16px}.diagram p{font-size:13px}.stage-caption{font-size:10px;bottom:4px}.diagram .caption{font-size:12px}}
 @media(prefers-reduced-motion:reduce){button:active{transform:none}}
-/* Performance controls stay next to the instrument. */
-.perform{position:relative}.instrument{width:calc(100% - 60px)}.fader-label{position:absolute;right:0;top:65px;width:52px;height:340px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:15px}.fader-label input{writing-mode:vertical-lr;direction:rtl;min-width:44px;width:44px;height:250px}.fader-label span{font-size:15px;line-height:1.2}.bow-guide{position:absolute;top:5px;left:5px;right:5px;text-align:center;font-size:15px;color:#624832;pointer-events:none}.readings>div{display:block}.readings dd{display:flex;align-items:center;gap:5px;font-size:18px}.readings meter{width:50px}.readings output{white-space:normal}
-@media(max-width:600px) and (orientation:portrait){.fader-label{top:65px;height:300px}.fader-label input{height:210px}.readings{gap:6px}.readings>div{flex:1;min-width:0}.readings dd{display:block}.readings meter{display:block;width:90%}.readings output{font-size:15px}.bow-guide{font-size:15px}}
+/* A single performance surface: independent touch fader and live readings. */
+.perform{display:grid;grid-template-columns:minmax(0,1fr) 64px 180px;gap:10px;align-items:start}
+.live,.controls{grid-column:1/-1}.instrument{width:100%;height:390px;grid-column:1;grid-row:2}
+.fader-label{position:static;grid-column:2;grid-row:2;width:64px;height:390px;gap:5px;text-align:center}
+#pressure-fader{position:relative;flex:1;width:56px;min-height:100px;background:linear-gradient(90deg,#e2d7c4 43%,#977e5a 44%,#977e5a 56%,#e2d7c4 57%);border:1px solid #ac9778;border-radius:8px;touch-action:none;cursor:ns-resize;--pressure:50%}
+.fader-thumb{position:absolute;left:4px;right:4px;height:18px;bottom:clamp(0px,calc(var(--pressure) - 9px),calc(100% - 18px));border:1px solid #71512b;border-radius:5px;background:#dfb566;pointer-events:none}
+#pressure-fader:focus-visible{outline:3px solid #316456;outline-offset:2px}
+.readings{grid-column:3;grid-row:2;display:grid;gap:12px;margin:0;min-width:0}
+.readings>div{display:block;padding:8px 0;border-bottom:1px solid var(--line)}
+.readings dt,.readings dt span,.readings output{font-size:15px}.readings dt span{display:inline}
+.readings dd{display:flex;flex-direction:column;align-items:stretch;font-size:15px;margin-top:4px;gap:4px}
+.readings meter{display:block;width:100%;height:14px;margin:0}.readings output{white-space:normal}
+.controls{margin-top:0}.bow-guide{position:absolute;top:5px;left:5px;right:5px;text-align:center;font-size:15px;line-height:1.2;color:#624832;pointer-events:none}
+@media(max-width:600px) and (orientation:portrait){
+ main{padding:10px}header{gap:6px}h1{font-size:20px}#start{min-width:130px}#hint{margin:6px 0;min-height:21px}
+ .perform{grid-template-columns:minmax(0,1fr) 64px;gap:8px}.live{min-height:55px}
+ .instrument,.fader-label{height:clamp(260px,calc(100svh - 410px),440px)}
+ .readings{grid-column:1/-1;grid-row:3;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+ .readings>div{padding:2px 0}.readings dt{min-height:40px}.readings dd{margin-top:0}.readings meter{width:100%}
+ .controls{grid-row:4;gap:6px;grid-template-columns:auto minmax(0,1fr)}.strings{gap:2px}.strings button{width:44px}
+ .pressure{font-size:15px;gap:3px}.pressure input{min-width:35px}.actions button{min-height:44px}
+ .analysis{margin-top:20px}.bow-guide{left:2px;right:2px}.fader-label span{font-size:15px}
+}
+@media(orientation:landscape) and (max-height:500px){
+ .workspace{display:block}.perform{grid-template-columns:minmax(0,1fr) 64px 190px;gap:6px 12px}
+ .instrument,.fader-label{height:calc(100svh - 205px);min-height:150px}.readings{gap:2px}
+ .readings>div{padding:2px 0}.readings dt{font-size:15px}.readings dd{flex-direction:row;flex-wrap:wrap;margin:0;gap:2px}.readings meter{width:100%}
+ .analysis{margin-top:30px;border-left:0;padding:0}.controls{grid-template-columns:auto 220px auto}.actions{grid-column:auto;display:flex}.actions button{min-width:95px}.live{min-height:38px}
+}

@@ -8,6 +8,15 @@ function bodyImpulse(sr){
 }
 function roomImpulse(sr,ch){
   const a=new Float32Array(Math.floor(sr*1.4));
-  for(let n=1;n<=48;n++){const t=.017+n*.027+(ch?.007:0);if(t>=1.4)break;a[Math.floor(t*sr)]=(n%2?-1:1)*.18*Math.exp(-t*5);}
+  let seed=0x1234abcd+ch*9731,low=0;
+  // RT60 1.3 s in the low band, .65 s in the high band. Seeded diffuse tail.
+  for(let i=Math.floor(sr*.012);i<a.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const white=seed/2147483648-1;
+    low+=(1-Math.exp(-2*Math.PI*1800/sr))*(white-low);
+    const t=i/sr,fade=Math.min(1,(t-.012)/.018);
+    a[i]=.035*Math.sqrt(48000/sr)*fade*(low*Math.exp(-6.908*t/1.3)+(white-low)*Math.exp(-6.908*t/.65));
+  }
+  for(const [t,v] of [[.019,.16],[.031,-.11],[.047,.08]])a[Math.floor((t+ch*.0023)*sr)]+=v;
   return a;
 }
