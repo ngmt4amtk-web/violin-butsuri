@@ -29,6 +29,7 @@ for width,height,ih in [(320,700,290),(390,844,434),(844,390,185),(1280,800,390)
     def box(x,y,w,h): return dict(x=x,y=y,width=w,height=h)
     boxes={'#instrument':box(0,0,200,ih),'#bowarea':box(140,20,44,100),
            '#fingerboard':box(30,20,80,100),'#pressure-fader':box(210,18,56,ih-54)}
+    boxes.update({'#down':box(0,ih+90,70,64),'#up':box(75,ih+90,70,64),'#speed-fader':box(150,ih+90,70,64),'#bow-position':box(0,ih+160,220,20)})
     for i in range(3): boxes[f'.readings > div:nth-child({i+1})']=box(i*90,ih+10,80,70)
     check(boxes)
     for key,field,value in [('#pressure-fader','height',100),('#pressure-fader','width',43),

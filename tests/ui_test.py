@@ -27,15 +27,18 @@ def check_performance_layout(boxes):
     instrument = boxes['#instrument']
     fader = boxes['#pressure-fader']
     assert fader['height'] >= instrument['height'] * .7, ('short fader', fader, instrument)
-    for selector in ['#fingerboard', '#bowarea', '#pressure-fader']:
+    for selector in ['#fingerboard', '#bowarea', '#pressure-fader', '#down', '#up', '#speed-fader']:
         box = boxes[selector]
         assert box['width'] >= 44 and box['height'] >= 44, ('small target', selector, box)
+    for selector in ['#down', '#up']:
+        box = boxes[selector]
+        assert box['width'] >= 64 and box['height'] >= 64, ('small bow button', selector, box)
     # Bow and fingerboard intentionally live inside the instrument.
     bow = boxes['#bowarea']
     assert bow['x'] >= instrument['x'] and bow['y'] >= instrument['y'], ('bow outside', bow)
     assert bow['x'] + bow['width'] <= instrument['x'] + instrument['width'], ('bow outside', bow)
     assert bow['y'] + bow['height'] <= instrument['y'] + instrument['height'], ('bow outside', bow)
-    selectors = ['#instrument', '#bowarea', '#pressure-fader'] + [
+    selectors = ['#instrument', '#bowarea', '#pressure-fader', '#down', '#up', '#speed-fader', '#bow-position'] + [
         f'.readings > div:nth-child({i})' for i in range(1, 4)]
     for i, a in enumerate(selectors):
         for b in selectors[i + 1:]:
@@ -52,10 +55,10 @@ def check_output(level):
 
 
 def performance_layout(page, width, height):
-    selectors = ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader'] + [
+    selectors = ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader', '#down', '#up', '#speed-fader', '#bow-position'] + [
         f'.readings > div:nth-child({i})' for i in range(1, 4)]
     check_performance_layout({s: in_view(page, s, width, height) for s in selectors})
-    for selector in ['#auto', '#mode', '#slow', '#pressure']:
+    for selector in ['#down', '#up', '#speed-fader', '#mode', '#slow', '#pressure']:
         box = in_view(page, selector, width, height)
         assert box['width'] >= 44 and box['height'] >= 44, ('small target', selector, box)
 
@@ -78,7 +81,7 @@ try:
                     page.click('#start')
                     page.wait_for_selector('#start.ready', state='attached')
                     assert not page.locator('#start').is_visible(), 'start must disappear'
-                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#auto', '#mode', '#slow', '#pressure', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings']:
+                    for selector in ['#instrument', '#fingerboard', '#bowarea', '#down', '#up', '#speed-fader', '#bow-position', '#mode', '#slow', '#pressure', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings']:
                         in_view(page, selector, width, height)
                     performance_layout(page, width, height)
                     # Same string as the open A; only its finger position changes.
@@ -118,11 +121,32 @@ try:
                         page.locator('h1').click()
                         page.keyboard.down('Space')
                         page.wait_for_function('window.__level > 0 && window.__outLevel > 0')
-                        assert page.locator('#auto').get_attribute('aria-pressed') == 'true'
+                        assert page.locator('#down').get_attribute('aria-pressed') == 'true'
                         page.locator('#pressure').focus()
                         page.keyboard.up('Space')
                         page.wait_for_timeout(150)
-                        assert page.locator('#auto').get_attribute('aria-pressed') == 'false'
+                        assert page.locator('#down').get_attribute('aria-pressed') == 'false'
+                    # Hold the bow while a second pointer changes its speed.
+                    page.evaluate('bowPosition = 5')
+                    down = in_view(page, '#down', width, height)
+                    sf = in_view(page, '#speed-fader', width, height)
+                    cdp_speed = page.context.new_cdp_session(page)
+                    def speed_touch(kind, points):
+                        cdp_speed.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+                    def speed_point(ident, px, py):
+                        return {'id': ident, 'x': px, 'y': py, 'radiusX': 4, 'radiusY': 4, 'force': .5}
+                    button_touch = speed_point(31, down['x'] + down['width']/2, down['y'] + down['height']/2)
+                    sy = sf['y'] + sf['height']/2
+                    speed_touch('touchStart', [button_touch])
+                    speed_touch('touchStart', [button_touch, speed_point(32, sf['x'] + sf['width']*.2, sy)])
+                    page.wait_for_timeout(800)
+                    low = page.evaluate('window.__level')
+                    speed_touch('touchMove', [button_touch, speed_point(32, sf['x'] + sf['width']*.9, sy)])
+                    page.wait_for_timeout(800)
+                    assert page.evaluate('window.__outLevel') > 0
+                    assert page.evaluate('window.__level') > low, 'speed increase must raise level'
+                    speed_touch('touchEnd', [])
+                    cdp_speed.detach()
                     # Native two-touch sequence gives the bow and fader distinct pointerIds.
                     cdp = page.context.new_cdp_session(page)
                     fader = in_view(page, '#pressure-fader', width, height)

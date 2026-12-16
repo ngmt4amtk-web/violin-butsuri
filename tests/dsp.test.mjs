@@ -89,18 +89,25 @@ test('音声開始は任意audioSessionの例外を越え、最終段経由で�
   assert.equal(h.audioNodes.find(n=>n.name==='gain').gain.value,1.5);
 });
 test('同じ領域の2本目を無視し、解除もポインターID照合',()=>{
-  for(const [id,variable] of [['#fingerboard','fingerPointer'],['#bowarea','bowPointer'],['#auto','autoPointer'],['#pressure-fader','pressurePointer']]){
+  for(const [id,variable] of [['#fingerboard','fingerPointer'],['#bowarea','bowPointer'],['#pressure-fader','pressurePointer']]){
     const h=appHarness();const fire=(type,pointerId)=>h.element(id).events[type].forEach(f=>f(h.event('', 'DIV',pointerId)));
     fire('pointerdown',1);fire('pointerdown',2);assert.equal(h.read(variable),1);
     for(const type of ['pointerup','pointercancel','lostpointercapture']){fire(type,2);assert.equal(h.read(variable),1)}
     fire('pointerup',1);assert.equal(h.read(variable),null);
   }
 });
-test('開始したキーは入力欄へフォーカス移動後も解除',()=>{
-  const h=appHarness();h.listeners.keydown.forEach(f=>f(h.event('Space')));assert.equal(h.read('auto'),true);
-  h.listeners.keyup.forEach(f=>f(h.event('Space','INPUT')));assert.equal(h.read('auto'),false);
-  h.element('#auto').events.keydown.forEach(f=>f(h.event('Enter','BUTTON')));assert.equal(h.read('auto'),true);
-  h.listeners.keyup.forEach(f=>f(h.event('Enter','INPUT')));assert.equal(h.read('auto'),false);
+test('弓ボタン、速さ、端とキーボードが独立して動く',async()=>{
+  const h=appHarness();await h.read('start()');h.read('drawInstrument=()=>{};drawDiagram=()=>{}');
+  const fire=(id,type,pointerId,x=500)=>h.element(id).events[type].forEach(f=>f({...h.event('', 'DIV',pointerId),clientX:x}));
+  const frame=ms=>{h.clock.now+=ms;h.read(`draw(${h.clock.now})`)};
+  fire('#down','pointerdown',1);frame(40);assert.ok(h.read('bow')>0);
+  fire('#speed-fader','pointerdown',2,100);frame(40);const slow=h.read('bow');fire('#speed-fader','pointermove',2,900);frame(40);assert.ok(h.read('bow')>slow);
+  fire('#down','pointerup',9);assert.equal(h.read('held.length'),1);fire('#down','pointerup',1);frame(16);assert.equal(h.read('bow'),0);
+  fire('#up','pointerdown',3);frame(40);assert.ok(h.read('bow')<0);fire('#up','pointercancel',3);frame(16);assert.equal(h.read('bow'),0);
+  h.read('bowPosition=64.99');fire('#down','pointerdown',4);frame(40);frame(60);frame(60);assert.equal(h.read('bowPosition'),65);assert.equal(h.read('bow'),0);frame(60);assert.match(h.element('#status').textContent,/弓が足りない/);
+  fire('#up','pointerdown',5);frame(40);assert.ok(h.read('bow')<0);assert.ok(h.read('bowPosition')<65);fire('#up','pointerup',5);fire('#down','pointerup',4);frame(16);
+  h.read('bowPosition=32');for(const [key,sign] of [['Space',1],['ArrowRight',1],['ArrowLeft',-1]]){h.listeners.keydown.forEach(f=>f(h.event(key)));frame(40);assert.equal(Math.sign(h.read('bow')),sign);h.listeners.keyup.forEach(f=>f(h.event(key,'INPUT')));frame(16);assert.equal(h.read('bow'),0)}
+  assert.ok(h.messages.some(m=>m.bow>0));assert.ok(h.messages.some(m=>m.bow<0));assert.ok(h.messages.some(m=>m.bow===0));
 });
 test('畳み込み・圧縮後の過大ピークも最終workletで±0.75以内',async()=>{
   let Processor;const context=vm.createContext({AudioWorkletProcessor:class{},registerProcessor(name,p){Processor=p}});

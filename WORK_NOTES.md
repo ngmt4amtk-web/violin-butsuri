@@ -106,3 +106,9 @@ node --test tests/dsp.test.mjs
 検証: node --test tests/*.test.mjs は28件合格・失敗0。docs直下5件＋docs/v1内4件の全9 JSでnode --checkがexit 0、python3 -m py_compile tests/ui_test.pyもexit 0。音響測定はG/D/A/E −18.272/−19.926/−18.428/−18.443 dBFS、差1.654 dB、測定最大標本.358874未満。既存の松脂量・音程・ヘルムホルツ・明るさ・返し/離弦の試験も合格。閾値緩和なし。
 
 未確認と消費先: 4寸法の実描画・つまみの実測高・同時操作中の実出力は、司令塔がui_test.pyを実行して確認する。静的CSS検査と合成矩形試験を実描画の合格とは扱わない。依頼Eの聴感・実機確認の留保も継続。変更はapp.js・style.css・index.html・dsp.test.mjs・ui_test.py・追加ui_guards.test.mjs・この記録に限定。記録: 私（Codex）。
+
+
+## 依頼H
+
+- 変更前の本体7ファイルを docs/v2 に保存。ダウン・アップ、独立した速さバー、65 cm の弓位置と端での停止を追加。弓の帯とボタンで位置を共有する。
+- Node の操作試験と画面試験の検査項目を更新。画面試験は依頼により未実行。

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>弦と弓の実験室</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,"></head>
+<body><main>
+<header><div><p class="eyebrow">VIOLIN / PHYSICS LAB</p><h1>弦と弓の実験室</h1></div><button id="start">音をはじめる</button></header>
+<p id="hint" role="status">弓の帯をこすると、弦の折れ目が動きます。</p>
+<div class="workspace">
+<section class="perform" aria-label="バイオリンを弾く">
+<div class="live"><div><strong id="note">ラ A4</strong><span id="cents">0 セント</span></div><span id="status" data-state="stopped">弓が止まっている</span></div>
+<div class="instrument" id="instrument">
+<canvas id="instrument-art" aria-label="ナット、指板、弓の点、駒と、計算した弦の形。振幅は拡大しています"></canvas>
+<div id="fingerboard" role="region" aria-label="指板。弦を押すと音の高さが変わります"></div>
+<div id="bowarea" tabindex="0" role="region" aria-label="弓の帯。縦画面では左右、横画面では上下にこすります"></div>
+<span class="bow-guide">駒寄り（硬い・大きい）　｜　指板寄り（やわらかい）</span>
+<span class="stage-caption">弓：元 · 中 · 先　／ 弦の振れを拡大 · <span id="view-label">スロー</span></span>
+</div>
+<div class="fader-label">基準圧<div id="pressure-fader" role="slider" tabindex="0" aria-label="演奏中の基準圧" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.50"><span class="fader-thumb"></span></div><span id="pressure-hint">上が強い</span></div>
+<dl class="readings"><div><dt>速さ <span id="speed-word">停止</span></dt><dd><meter id="speed" min="0" max="0.4" value="0" aria-label="弓の速さ"></meter><output id="speed-value">0.00</output></dd></div><div><dt>実効圧</dt><dd><meter id="pressure-meter" min="0" max="1" value="0.5"></meter><output id="pressure-read">0.50</output></dd></div><div><dt>駒からの距離 β</dt><dd><meter id="beta-meter" min="0.045" max="0.24" value="0.12"></meter><output id="beta-read">12.0 %</output></dd></div></dl>
+<div class="controls">
+<div class="strings" role="group" aria-label="弦を選ぶ"><button data-string="0" aria-pressed="false">G</button><button data-string="1" aria-pressed="false">D</button><button data-string="2" aria-pressed="true" class="selected">A</button><button data-string="3" aria-pressed="false">E</button></div>
+<label class="pressure">基準圧 <input id="pressure" aria-label="基準圧" type="range" min="0" max="1" step="0.01" value="0.5"><output id="pressureValue">普通</output></label>
+<div class="actions"><button id="auto" aria-pressed="false">自動の弓<span>押している間</span></button><button id="mode" aria-pressed="false">ピチカート</button><button id="slow" aria-pressed="true">表示：スロー</button></div>
+</div>
+</section>
+<aside class="analysis" aria-label="音と弓の読み取り">
+<h2>弓を読む</h2>
+
+<section class="diagram"><h2>シュレリング図</h2><p>基準圧はつまみで設定。実効圧は基準圧＋押し込みで、音・計器・図に反映。</p><canvas id="schelleng" width="620" height="420" aria-label="横軸は左が指板寄り、右が駒寄り。縦軸は上が強い圧。緑の範囲はよく鳴る目安"></canvas><p class="legend"><i></i>よく鳴る目安 <span>● 実効圧</span></p><p class="caption">校正条件：A開放・速さ0.2・48kHz。下線は計算実測で、他の速さへは圧を比例換算しています。高い音では計算可能な距離まで駒から離す補正が入り、距離表示と弓の点は補正後です。他弦・指位置・速さ・サンプルレートは未校正で、緑の範囲も参考です。上線：理論の目安。この模型では「ギー」は出にくい。状態の言葉は実際の計算を優先します。</p></section>
+<details><summary>押し方・音の作り方</summary><p>指板の音名は半音の目安。指を離すと開放弦に戻ります。弓の帯の駒寄りをこすると硬い音に。自動の弓なら、指の動きに集中できます。</p><label class="alternative">指の位置 <select id="semitone" aria-label="半音で指の位置を選ぶ"><option value="0">開放弦</option></select></label><label class="alternative">駒からの距離 <input id="distance" type="range" min="0.045" max="0.24" step="0.001" value="0.12"></label><p>PC：弓の帯を上下にこする。帯の上でホイール、または帯にフォーカスして↑↓で圧を変えます。1〜4で弦、Z〜/ または A〜; で半音、スペースを押している間は自動の弓。ピチカートは指板を押してはじきます。</p><p>弦を伝わり反射する波（導波管）を計算し、弓との摩擦で動かします。端を揺らす力が、計算した胴の響きに伝わります。録音した音は使っていません。弦の折れ目が回る動きがヘルムホルツ運動です。</p></details>
+</aside>
+</div>
+<footer>指で音を変える。弓で響きを探す。</footer>
+</main><script src="acoustics.js"></script><script src="app.js"></script></body></html>

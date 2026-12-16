@@ -6,7 +6,7 @@ const NUT=160,BRIDGE=900,LENGTH=740,STRING_Y=[112,138,164,190];
 window.__level=0;window.__outLevel=0;
 let outAnalyser,outSamples,effectiveBeta=.12,sentPressure=.5;
 function send(data){if(data.pressure!==undefined){sentPressure=data.pressure;window.__sentPressure=sentPressure}if(node)node.port.postMessage({type:'control',...data})}
-function activeSpeed(){return pizz?0:(auto?.2:Math.abs(bow))}
+function activeSpeed(){return pizz?0:Math.abs(bow)}
 async function start(){
   if(started){try{await ctx.resume()}catch(e){$('#hint').textContent=`音声を再開できません：${e.message}`}return}
   if(startPromise)return startPromise;
@@ -50,7 +50,7 @@ function applyPressure(){send({pressure:Math.min(1,pressure+(pressureActive?pres
 function setPressure(v){pressure=Math.max(0,Math.min(1,v));applyPressure()}
 function vertical(){return matchMedia('(max-width: 600px) and (orientation: portrait)').matches}
 function canonical(e){const r=stage.getBoundingClientRect();return vertical()?{s:(e.clientY-r.top)/r.height*1000,t:(e.clientX-r.left)/r.width*300}:{s:(e.clientX-r.left)/r.width*1000,t:(e.clientY-r.top)/r.height*300}}
-let fingerPointer=null,bowPointer=null,pressurePointer=null,last=null,lastMotion=0,pendingPluck=false,pressureSeen=null,pressureActive=false,bowTravel=0;
+let fingerPointer=null,bowPointer=null,pressurePointer=null,last=null,lastMotion=0,pendingPluck=false,pressureSeen=null,pressureActive=false,bowPosition=5;
 function pressureInput(e){
   if(!Number.isFinite(e.pressure)||e.pressure<=0)return;
   if(pressureSeen!==null&&Math.abs(e.pressure-pressureSeen)>.001)pressureActive=true;
@@ -66,7 +66,7 @@ function fingerUp(e){if(e.pointerId===fingerPointer){fingerPointer=null;setPos(0
 finger.addEventListener('pointerup',fingerUp);finger.addEventListener('pointercancel',fingerUp);finger.addEventListener('lostpointercapture',fingerUp);
 bowarea.addEventListener('pointerdown',e=>{e.preventDefault();if(bowPointer!==null)return;start();bowarea.focus();bowPointer=e.pointerId;bowarea.setPointerCapture(e.pointerId);last={x:e.clientX,y:e.clientY,t:performance.now()};lastMotion=last.t;estimatedSpeed=0;pressureSeen=null;pressureActive=false;pressureInput(e);setBeta((BRIDGE-canonical(e).s)/(LENGTH*(1-position)))});
 bowarea.addEventListener('pointermove',e=>{if(e.pointerId!==bowPointer)return;const now=performance.now(),dt=Math.max(1,now-last.t),delta=vertical()?e.clientX-last.x:e.clientY-last.y;
-  bow=estimateSpeed(delta,dt);const crossSize=vertical()?stage.clientWidth:stage.clientHeight;bowTravel=Math.max(-130,Math.min(130,bowTravel+delta*150/Math.max(1,crossSize)));pressureInput(e);
+  const movement=delta*.4/3/10; bowPosition=Math.max(0,Math.min(65,bowPosition+movement)); bow=estimateSpeed(delta,dt); if((bowPosition===65&&bow>0)||(bowPosition===0&&bow<0)){bow=0;endBlocked=true}else if(delta)endBlocked=false; pressureInput(e);
   if(Math.abs(delta)>.05)lastMotion=now;setBeta((BRIDGE-canonical(e).s)/(LENGTH*(1-position)));send({bow});last={x:e.clientX,y:e.clientY,t:now};
 });
 function bowUp(e){if(e.pointerId===bowPointer){bowPointer=null;bow=0;last=null;pressureActive=false;$('#pressure-hint').textContent='上が強い';estimatedSpeed=0;send({bow:0});applyPressure()}}
@@ -85,19 +85,26 @@ bowarea.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'
 $('#distance').oninput=e=>setBeta(+e.target.value);
 $('#mode').onclick=()=>{pizz=!pizz;$('#mode').textContent=pizz?'弓に戻す':'ピチカート';$('#mode').setAttribute('aria-pressed',pizz);send({pizz});$('#hint').textContent=pizz?'指板を押して、弦をはじく':'弓の帯をこする · 指板を押して音を変える'};
 $('#slow').onclick=()=>{slow=!slow;$('#slow').textContent=slow?'表示：スロー':'表示：そのまま';$('#view-label').textContent=slow?'スロー':'そのまま';$('#slow').setAttribute('aria-pressed',slow);send({slow})};
-let autoPointer=null,autoKey=null,spaceHeld=false;
-const autoButton=$('#auto');function setAuto(v){auto=v;send({auto});autoButton.classList.toggle('selected',v);autoButton.setAttribute('aria-pressed',v)}
-autoButton.addEventListener('pointerdown',e=>{e.preventDefault();if(autoPointer!==null)return;autoPointer=e.pointerId;start();autoButton.setPointerCapture(e.pointerId);refreshAuto()});
-for(const type of ['pointerup','pointercancel','lostpointercapture'])autoButton.addEventListener(type,e=>{if(e.pointerId===autoPointer){autoPointer=null;refreshAuto()}});
-autoButton.addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();start();autoKey=e.code;refreshAuto()}});autoButton.addEventListener('keyup',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();autoKey=null;refreshAuto()}});
+let speedSetting=.2,speedPointer=null,endBlocked=false,held=[],serial=0;
+const speedFader=$('#speed-fader');
+function setSpeed(v){speedSetting=Math.max(.02,Math.min(.4,v));speedFader.setAttribute('aria-valuenow',(speedSetting*100).toFixed(0));speedFader.style.setProperty('--speed',`${(speedSetting-.02)/.38*100}%`);$('#speed-setting').textContent=`${(speedSetting*100).toFixed(0)} cm/秒`}
+function speedAt(e){const r=speedFader.getBoundingClientRect();setSpeed(.02+.38*(e.clientX-r.left)/r.width)}
+speedFader.addEventListener('pointerdown',e=>{e.preventDefault();if(speedPointer!==null)return;speedPointer=e.pointerId;speedFader.setPointerCapture(e.pointerId);speedAt(e)});
+speedFader.addEventListener('pointermove',e=>{if(e.pointerId===speedPointer){e.preventDefault();speedAt(e)}});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])speedFader.addEventListener(type,e=>{if(e.pointerId===speedPointer)speedPointer=null});
+speedFader.addEventListener('keydown',e=>{const steps={ArrowUp:.01,ArrowDown:-.01,PageUp:.1,PageDown:-.1};if(e.key in steps||e.key==='Home'||e.key==='End'){e.preventDefault();setSpeed(e.key==='Home'?.02:e.key==='End'?.4:speedSetting+steps[e.key])}});
+function hold(id,dir){held=held.filter(x=>x.id!==id);held.push({id,dir,order:++serial});endBlocked=false;refreshButtons()}
+function release(id){held=held.filter(x=>x.id!==id);refreshButtons()}
+function refreshButtons(){for(const [id,dir] of [['#down',1],['#up',-1]]){const on=held.some(x=>x.dir===dir);$(id).classList.toggle('selected',on);$(id).setAttribute('aria-pressed',on)}}
+const buttonPointers=new Map();
+for(const [selector,dir] of [['#down',1],['#up',-1]]){const button=$(selector);button.addEventListener('pointerdown',e=>{e.preventDefault();if(buttonPointers.has(selector))return;buttonPointers.set(selector,e.pointerId);button.setPointerCapture(e.pointerId);start();hold(selector,dir)});for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(e.pointerId===buttonPointers.get(selector)){buttonPointers.delete(selector);release(selector)}})}
 for(let k=1;k<=12;k++){const o=document.createElement('option');o.value=k;o.textContent=`+${k} 半音`;$('#semitone').append(o)}
 $('#semitone').onchange=e=>{start();setPos(1-2**(-Number(e.target.value)/12));if(pizz)pluck()};
-function refreshAuto(){setAuto(spaceHeld||autoKey!==null||autoPointer!==null)}
 const keys='zxcvbnm,./',keys2='asdfghjkl;';let keyHeld=null;
 function editable(e){return (['INPUT','SELECT','BUTTON','SUMMARY'].includes(e.target.tagName)||e.target.getAttribute?.('role')==='slider')}
-document.addEventListener('keydown',e=>{if(e.repeat||editable(e))return;if(e.code==='Space'){e.preventDefault();start();spaceHeld=true;refreshAuto()}else if('1234'.includes(e.key)){start();select(+e.key-1)}else{let k=keys.indexOf(e.key.toLowerCase());if(k<0)k=keys2.indexOf(e.key.toLowerCase());if(k>=0){start();keyHeld=e.code;setPos(1-2**(-(k+1)/12));if(pizz)pluck()}}});
-document.addEventListener('keyup',e=>{if(e.code==='Space'){spaceHeld=false;refreshAuto()}if(e.code===autoKey){autoKey=null;refreshAuto()}if(e.code===keyHeld){setPos(0);keyHeld=null}});
-function stop(){pressurePointer=null;pressureActive=false;pressureSeen=null;estimatedSpeed=0;$('#pressure-hint').textContent='上が強い';applyPressure();spaceHeld=false;autoKey=null;autoPointer=null;setAuto(false);bow=0;bowPointer=null;fingerPointer=null;keyHeld=null;setPos(0);send({bow:0})}
+document.addEventListener('keydown',e=>{if(e.repeat||editable(e))return;if(['Space','ArrowRight','ArrowLeft'].includes(e.code)){e.preventDefault();start();hold(e.code,e.code==='ArrowLeft'?-1:1)}else if('1234'.includes(e.key)){start();select(+e.key-1)}else{let k=keys.indexOf(e.key.toLowerCase());if(k<0)k=keys2.indexOf(e.key.toLowerCase());if(k>=0){start();keyHeld=e.code;setPos(1-2**(-(k+1)/12));if(pizz)pluck()}}});
+document.addEventListener('keyup',e=>{if(['Space','ArrowRight','ArrowLeft'].includes(e.code))release(e.code);if(e.code===keyHeld){setPos(0);keyHeld=null}});
+function stop(){pressurePointer=null;pressureActive=false;pressureSeen=null;estimatedSpeed=0;$('#pressure-hint').textContent='上が強い';applyPressure();held=[];buttonPointers.clear();refreshButtons();speedPointer=null;endBlocked=false;bow=0;bowPointer=null;fingerPointer=null;keyHeld=null;setPos(0);send({bow:0})}
 window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 // A4, brightness .70, 48 kHz, bow .2. Each probe: 2 seconds; final second has
 // 47 worklet-equivalent 1024-sample classifications. Boundary = >35 good frames.
@@ -126,7 +133,7 @@ function drawInstrument(){
   c.fillStyle='#ddc398';c.strokeStyle='#735439';c.lineWidth=2;c.beginPath();c.moveTo(887,90);c.quadraticCurveTo(875,151,887,212);c.lineTo(906,212);c.quadraticCurveTo(898,150,906,90);c.closePath();c.fill();c.stroke();
   const startS=NUT+position*LENGTH,length=BRIDGE-startS,band0=BRIDGE-.24*length,band1=BRIDGE-.045*length,bowS=BRIDGE-(started?effectiveBeta:beta)*length;
   c.fillStyle='rgba(245,226,183,.42)';c.fillRect(band0,22,band1-band0,260);c.setLineDash([4,5]);c.strokeStyle='#82633e';c.lineWidth=1;c.strokeRect(band0,22,band1-band0,260);c.setLineDash([]);
-  const hairStart=STRING_Y[selected]-260+bowTravel*2;
+  const hairStart=STRING_Y[selected]-bowPosition/65*520;
   c.fillStyle='#f2e4bd';c.fillRect(bowS-3,hairStart,6,520);c.fillStyle='#624832';c.fillRect(bowS+4,hairStart-8,7,536);
   c.fillStyle='#352c25';c.fillRect(bowS-5,hairStart,20,22);
   path(p=>{p.moveTo(bowS-3,hairStart+520);p.lineTo(bowS+11,hairStart+528);p.lineTo(bowS+11,hairStart+508);p.closePath()},'#624832',null);
@@ -161,14 +168,17 @@ function drawDiagram(){
   c.globalAlpha=speed>.005?1:.25;c.beginPath();c.arc(x(started?effectiveBeta:beta),Math.min(bottom,Math.max(top,y(sentPressure))),speed>.005?11:7,0,7);c.fillStyle='#4a3220';c.fill();c.strokeStyle='#fffaf0';c.lineWidth=3;c.stroke();c.globalAlpha=1;
 }
 let lastFrame=performance.now(),lastUi=0;
-function draw(now){if(outAnalyser){outAnalyser.getFloatTimeDomainData(outSamples);window.__outLevel=Math.sqrt(outSamples.reduce((sum,v)=>sum+v*v,0)/outSamples.length)}const dt=Math.min(60,now-lastFrame);lastFrame=now;
+function draw(now){if(outAnalyser){outAnalyser.getFloatTimeDomainData(outSamples);window.__outLevel=Math.sqrt(outSamples.reduce((sum,v)=>sum+v*v,0)/outSamples.length)}const dt=Math.max(0,Math.min(60,now-lastFrame));lastFrame=now;
+  if(held.length){const dir=held[held.length-1].dir;const blocked=(dir>0&&bowPosition>=65)||(dir<0&&bowPosition<=0);if(blocked)endBlocked=true;const target=blocked?0:dir*speedSetting;const step=.4*dt/(blocked?60:40);bow+=Math.max(-step,Math.min(step,target-bow));if(blocked&&Math.sign(bow)===dir&&Math.abs(bow)<.001)bow=0;if(!blocked){bowPosition=Math.max(0,Math.min(65,bowPosition+bow*dt/10));if((dir>0&&bowPosition===65)||(dir<0&&bowPosition===0))endBlocked=true}send({bow})}else if(bowPointer===null&&bow!==0){bow=0;send({bow:0})}
+  $('#bow-dot').style.left=`${bowPosition/65*100}%`;
   // Keep sparse slow pointer events sounding; decay only after a 220ms grace period.
   if(bowPointer!==null&&now-lastMotion>220){bow*=Math.exp(-dt/160);if(Math.abs(bow)<.001){bow=0;estimatedSpeed=0}send({bow})}
   if(now-lastUi>60){const speed=activeSpeed(),stopped=speed<.005;let label='弓が止まっている',state='stopped';
-    if(pizz){label=window.__level>.0001?'ピチカートの余韻':'ピチカート：指板を押す'}
+    if(endBlocked){label='弓が足りない、返して';state='weak'}
+    else if(pizz){label=window.__level>.0001?'ピチカートの余韻':'ピチカート：指板を押す'}
     else if(!stopped){if(modelStatus==='よく鳴っている'){label='よく鳴っている（ヘルムホルツ）';state='good'}else if(modelStatus==='ギー'){label='ギー（圧が強すぎ）';state='harsh'}else{label='かすれ（圧が弱い・駒に近すぎ）';state='weak'}}
     $('#status').textContent=label;$('#status').dataset.state=state;$('#speed').value=speed;$('#speed-value').textContent=(speed*100).toFixed(0)+' cm/秒（目安）';$('#pressure-meter').value=sentPressure;$('#beta-meter').value=started?effectiveBeta:beta;$('#speed-word').textContent=stopped?'停止':speed<.08?'遅い':speed<.25?'普通':'速い';$('#pressure-read').textContent=sentPressure.toFixed(2);$('#beta-read').textContent=`${((started?effectiveBeta:beta)*100).toFixed(1)} %`;drawDiagram();lastUi=now;
   }
   drawInstrument();requestAnimationFrame(draw);
 }
-showPressure();updateNote();requestAnimationFrame(draw);
+showPressure();setSpeed(.2);updateNote();requestAnimationFrame(draw);
