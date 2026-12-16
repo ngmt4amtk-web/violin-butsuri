@@ -286,5 +286,5 @@ test('I ボタンの取消・capture喪失・非表示は別IDを無視して解
  for(const id of ['#down','#up'])for(const type of ['pointerup','pointercancel','lostpointercapture']){
   const h=await bowHarness();h.fire(id,'pointerdown',3);h.frame(60);h.fire(id,type,4);assert.equal(h.read('held.length'),1);h.fire(id,type,3);assert.equal(h.read('held.length'),0);h.frame(16);assert.equal(h.read('bow'),0);
  }
- const h=await bowHarness();h.fire('#down','pointerdown');h.frame(60);h.read('document.hidden=true');h.listeners.visibilitychange[0]();h.frame(16);assert.equal(h.read('bow'),0);
+ const h=await bowHarness();h.fire('#down','pointerdown');h.frame(60);h.read('document.hidden=true');const before=h.messages.length;h.listeners.visibilitychange[0]();assert.equal(h.read('bow'),0);assert.ok(h.messages.slice(before).some(m=>m.bow===0),'停止はフレームを待たずに送る');
 });

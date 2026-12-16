@@ -109,7 +109,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.repeat||editable(e))return;if(['Space','ArrowRight','ArrowLeft'].includes(e.code)){e.preventDefault();start();hold(e.code,e.code==='ArrowLeft'?-1:1)}else if('1234'.includes(e.key)){start();select(+e.key-1)}else{let k=keys.indexOf(e.key.toLowerCase());if(k<0)k=keys2.indexOf(e.key.toLowerCase());if(k>=0){start();keyHeld=e.code;setPos(1-2**(-(k+1)/12));if(pizz)pluck()}}});
 document.addEventListener('keyup',e=>{if(['Space','Enter','ArrowRight','ArrowLeft'].includes(e.code))release(e.code);if(e.code===keyHeld){setPos(0);keyHeld=null}});
-function stop(){pressurePointer=null;pressureActive=false;pressureSeen=null;estimatedSpeed=0;bandSpeed=0;$('#pressure-hint').textContent='上が強い';applyPressure();held=[];buttonPointers.clear();refreshButtons();speedPointer=null;endBlocked=false;bowPointer=null;fingerPointer=null;keyHeld=null;setPos(0)}
+function stop(){pressurePointer=null;pressureActive=false;pressureSeen=null;estimatedSpeed=0;bandSpeed=0;$('#pressure-hint').textContent='上が強い';applyPressure();held=[];buttonPointers.clear();refreshButtons();speedPointer=null;endBlocked=false;bowPointer=null;fingerPointer=null;keyHeld=null;setPos(0);bow=0;send({bow:0})}
 window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 // A4, brightness .70, 48 kHz, bow .2. Each probe: 2 seconds; final second has
 // 47 worklet-equivalent 1024-sample classifications. Boundary = >35 good frames.
