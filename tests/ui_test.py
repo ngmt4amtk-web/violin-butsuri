@@ -23,8 +23,10 @@ def in_view(page, selector, width, height):
     return box
 
 
-def check_performance_layout(boxes):
+def check_performance_layout(boxes, width=None, height=None):
     instrument = boxes['#instrument']
+    minimum = {(320, 700): 260, (390, 844): 360}.get((width, height), 0)
+    assert instrument['height'] >= minimum, ('short instrument', instrument, minimum)
     fader = boxes['#pressure-fader']
     assert fader['height'] >= instrument['height'] * .7, ('short fader', fader, instrument)
     for selector in ['#fingerboard', '#bowarea', '#pressure-fader', '#down', '#up', '#speed-fader']:
@@ -57,7 +59,7 @@ def check_output(level):
 def performance_layout(page, width, height):
     selectors = ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader', '#down', '#up', '#speed-fader', '#bow-position'] + [
         f'.readings > div:nth-child({i})' for i in range(1, 4)]
-    check_performance_layout({s: in_view(page, s, width, height) for s in selectors})
+    check_performance_layout({s: in_view(page, s, width, height) for s in selectors}, width, height)
     for selector in ['#down', '#up', '#speed-fader', '#mode', '#slow', '#pressure']:
         box = in_view(page, selector, width, height)
         assert box['width'] >= 44 and box['height'] >= 44, ('small target', selector, box)
@@ -84,6 +86,12 @@ try:
                     for selector in ['#instrument', '#fingerboard', '#bowarea', '#down', '#up', '#speed-fader', '#bow-position', '#mode', '#slow', '#pressure', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings']:
                         in_view(page, selector, width, height)
                     performance_layout(page, width, height)
+                    # Highest finger position must keep the complete 44px bow band inside.
+                    page.evaluate('setPos(.5)')
+                    page.wait_for_timeout(80)
+                    performance_layout(page, width, height)
+                    page.evaluate('setPos(0)')
+                    page.wait_for_timeout(80)
                     # Same string as the open A; only its finger position changes.
                     box = page.locator('#fingerboard').bounding_box()
                     old = page.locator('#note').inner_text()

@@ -63,8 +63,10 @@ test('無音近傍のshapeは直線へ減衰',()=>{
 // Minimal DOM/audio graph harness: no browser, playback or network.
 function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.url),'utf8')){
   const elements=new Map(),listeners={},connections=[],audioNodes=[],messages=[],clock={now:0};
+  const html=fs.readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
+  const tags=new Map([...html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)].map(m=>['#'+m[2],m[1].toUpperCase()]));
   const element=id=>{
-    if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{setProperty(k,v){this[k]=v}},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
+    if(!elements.has(id))elements.set(id,{tagName:tags.get(id)||'DIV',value:0,dataset:{},style:{setProperty(k,v){this[k]=v}},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},getAttribute(k){return this[k]??null},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
     return elements.get(id);
   };
   function audio(name){const n={name,connect(next){connections.push([name,next.name]);return next},port:{postMessage(data){messages.push(data)}},gain:{},threshold:{},ratio:{},getFloatTimeDomainData(a){a.fill(.1)}};audioNodes.push(n);return n}
@@ -75,8 +77,8 @@ function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.
     createBuffer(ch,n){const data=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>data[i]}}
   }
   const navigator={};Object.defineProperty(navigator,'audioSession',{get(){return {set type(v){throw Error('optional hint rejected')}}}});
-  const document={querySelector:element,querySelectorAll:()=>[],createElement:()=>element(Symbol()),addEventListener(k,f){(listeners[k]??=[]).push(f)}};
-  const window={AudioContext:Context,AudioWorkletNode:true,isSecureContext:true,addEventListener(){}};
+  const document={querySelector:element,querySelectorAll:selector=>selector==='[data-string]'?Array.from({length:4},(_,i)=>{const b=element('string:'+i);b.tagName='BUTTON';b.dataset.string=String(i);return b}):[],createElement:tag=>{const el=element(Symbol());el.tagName=tag.toUpperCase();return el},addEventListener(k,f){(listeners[k]??=[]).push(f)}};
+  const window={AudioContext:Context,AudioWorkletNode:true,isSecureContext:true,addEventListener(k,f){(listeners['window:'+k]??=[]).push(f)}};
   const context=vm.createContext({document,window,navigator,AudioContext:Context,AudioWorkletNode:class{constructor(ctx,name){return audio(name)}},Float32Array,performance:{now:()=>clock.now},requestAnimationFrame(){},matchMedia:()=>({matches:false})});
   vm.runInContext(fs.readFileSync(new URL('../docs/acoustics.js',import.meta.url),'utf8'),context);
   vm.runInContext(source,context);
@@ -154,7 +156,7 @@ test('帯内を弦に沿って動かすとβとworklet送信βが同じ向きに
   assert.ok(after>.045&&after<.24);assert.ok(after<before);assert.ok(sentAfter<sentBefore);assert.equal(sentAfter,after);
   assert.equal(h.read('bow'),0,'弦に沿う移動は弓速に入れない');
   h.clock.now=80;const cross={...at(820)};if(portrait)cross.clientX+=30;else cross.clientY+=30;
-  fire('#bowarea','pointermove',cross);assert.notEqual(h.read('bow'),0);assert.equal(h.read('beta'),after);
+  fire('#bowarea','pointermove',cross);h.read('drawInstrument=()=>{};drawDiagram=()=>{};draw(80)');assert.notEqual(h.read('bow'),0);assert.equal(h.read('beta'),after);
   fire('#pressure-fader','pointerdown',{...h.event('','DIV',2),clientY:240});
   fire('#pressure-fader','pointermove',{...h.event('','DIV',2),clientY:60});
   assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);assert.notEqual(h.read('bow'),0);
@@ -200,10 +202,89 @@ test('松脂音を有効にしても音程・ヘルムホルツ判定を維持',
 });
 
 test('停止猶予後にbowがゼロへ減衰したら推定速度も消え、再開に残らない',()=>{
- const h=appHarness();h.read('drawInstrument=()=>{};drawDiagram=()=>{};bowPointer=1;lastMotion=0;bow=.2;estimatedSpeed=1.5');
+ const h=appHarness();h.read('drawInstrument=()=>{};drawDiagram=()=>{};bowPointer=1;lastMotion=0;bow=.2;bandSpeed=.2;estimatedSpeed=1.5');
  h.read('draw(220)');assert.equal(h.read('bow'),.2,'220msまでは保持');
  for(let now=280;now<=2000;now+=60)h.read(`draw(${now})`);
  assert.equal(h.read('bow'),0);assert.equal(h.read('estimatedSpeed'),0);
  assert.equal(h.read('estimateSpeed(0,16)'),0,'再開時に古い速さで鳴らない');
  assert.ok(h.read('estimateSpeed(1.6,16)')>0);
+});
+
+// Request I regressions: real element targets, frame-level controls, no browser.
+async function bowHarness(){
+ const h=appHarness();await h.read('start()');h.read('drawInstrument=()=>{};drawDiagram=()=>{}');
+ h.fire=(id,type,pid=1,x=500,y=164)=>{const e={...h.event('',h.element(id).tagName,pid),target:h.element(id),clientX:x,clientY:y};for(const f of h.element(id).events[type]||[])f(e);return e};
+ h.frame=ms=>{const before=h.messages.length;h.clock.now+=ms;h.read(`draw(${h.clock.now})`);return h.messages.slice(before).filter(m=>m.bow!==undefined)};
+ return h;
+}
+test('I1 held優先・毎フレーム1送信・解除後は帯入力か0',async()=>{
+ const h=await bowHarness();h.fire('#bowarea','pointerdown',1);h.fire('#down','pointerdown',2);
+ for(let i=0;i<30;i++){const sent=h.frame(16);assert.equal(sent.length,1);assert.equal(sent[0].bow,h.read('bow'))}
+ assert.equal(h.read('bow'),.2);h.fire('#down','pointerup',2);h.frame(60);assert.equal(h.read('bow'),0,'静止した帯へボタン速度を残さない');
+ h.clock.now+=40;h.fire('#bowarea','pointermove',1,500,44);h.frame(60);assert.ok(h.read('bow')<0);
+ h.fire('#down','pointerdown',2);h.frame(60);assert.equal(h.read('bow'),.2);
+ const betaBefore=h.read('beta');h.clock.now+=40;h.fire('#bowarea','pointermove',1,820,-76);h.frame(16);assert.equal(h.read('bow'),.2);assert.ok(h.read('beta')<betaBefore);
+ h.read('pressureInput({pressure:.3});pressureInput({pressure:.7})');assert.ok(h.read('sentPressure')>.5);
+ const sentBefore=h.messages.filter(m=>m.bow!==undefined).length;h.fire('#bowarea','pointerup',1);assert.equal(h.messages.filter(m=>m.bow!==undefined).length,sentBefore);h.frame(16);assert.equal(h.read('bow'),.2);
+ h.fire('#bowarea','pointerdown',1,820,-76);h.clock.now+=40;h.fire('#bowarea','pointermove',1,820,-196);
+ h.fire('#down','pointerup',2);h.frame(60);h.frame(60);assert.ok(h.read('bow')<0);
+ h.fire('#bowarea','pointerup',1);h.frame(16);assert.equal(h.read('bow'),0);
+});
+test('I2 ボタン上Space/Enter・左右キーとフォーカス外keyup',async()=>{
+ for(const [id,code,sign] of [['#down','Space',1],['#up','Space',-1],['#down','Enter',1],['#up','Enter',-1],['#up','ArrowRight',1],['#down','ArrowLeft',-1]]){
+  const h=await bowHarness();const e={...h.event(code,'BUTTON'),target:h.element(id)};
+  h.listeners.keydown.forEach(f=>f(e));h.frame(60);assert.equal(Math.sign(h.read('bow')),sign,`${id}/${code}`);
+  h.listeners.keyup.forEach(f=>f(h.event(code,'INPUT')));h.frame(16);assert.equal(h.read('bow'),0);
+ }
+});
+test('I3 長押し抑止CSSとボタンcontextmenu',async()=>{
+ const css=fs.readFileSync(new URL('../docs/style.css',import.meta.url),'utf8');
+ assert.match(css,/-webkit-user-select:none/);assert.match(css,/(?<!-)user-select:none/);assert.match(css,/-webkit-touch-callout:none/);
+ const h=await bowHarness();for(const id of ['#down','#up']){let prevented=false;for(const f of h.element(id).events.contextmenu||[])f({preventDefault(){prevented=true}});assert.equal(prevented,true)}
+});
+test('I4 44px帯を最終指位置でも楽器内へ補正・縦画面高さ',()=>{
+ const h=appHarness();h.read('vertical=()=>true');const el=h.element('#bowarea');
+ h.element('#instrument').getBoundingClientRect=()=>({left:0,top:0,width:232,height:200});
+ h.read('layoutHit(bowarea,811.2,883.35,16,286)');
+ const pixels=(value,total)=>parseFloat(value)*(value.endsWith('%')?total/100:1);
+ const top=pixels(el.style.top,198),height=Math.max(44,pixels(el.style.height,198));
+ assert.ok(top+height<=198,`${top}+${height}>198`);
+ const css=fs.readFileSync(new URL('../docs/style.css',import.meta.url),'utf8');
+ assert.match(css,/height:clamp\(260px,calc\(100svh - 420px\),440px\)/);
+});
+test('I5 帯も送信速度×時間だけ位置を積算しイベント間も動く',async()=>{
+ const h=await bowHarness();h.fire('#bowarea','pointerdown');h.frame(100);h.fire('#bowarea','pointermove',1,500,764);
+ assert.equal(h.read('bowPosition'),5,'イベントでは位置を動かさない');
+ for(let i=0;i<10;i++){const before=h.read('bowPosition'),sent=h.frame(10);assert.equal(sent.length,1);assert.ok(Math.abs(h.read('bowPosition')-before-sent[0].bow)<1e-10)}
+ assert.ok(h.read('bowPosition')>5);assert.ok(h.read('bowPosition')<=9);
+ const before=h.read('bowPosition'),sent=h.frame(100);assert.equal(sent.length,1);assert.ok(Math.abs(h.read('bowPosition')-before-sent[0].bow*10)<1e-10,'遅いフレームも実時間を積算');
+});
+test('I6 最大速反転120ms・端停止60msを共通加速度で処理',async()=>{
+ const h=await bowHarness();h.read('setSpeed(.4);bowPosition=32');h.fire('#down','pointerdown');h.frame(60);assert.equal(h.read('bow'),.4);
+ h.fire('#up','pointerdown',2);h.frame(30);assert.ok(Math.abs(h.read('bow')-.2)<1e-12);h.frame(30);assert.ok(Math.abs(h.read('bow'))<1e-12);h.frame(60);assert.equal(h.read('bow'),-.4);
+ for(const band of [false,true]){
+  const b=await bowHarness();if(band){b.fire('#bowarea','pointerdown');b.clock.now=100;b.fire('#bowarea','pointermove',1,500,764)}else{b.read('setSpeed(.4)');b.fire('#down','pointerdown')}
+  b.frame(60);b.read('bowPosition=65');b.frame(30);assert.ok(Math.abs(b.read('bow')-.2)<1e-12);b.frame(30);assert.equal(b.read('bow'),0);assert.equal(b.read('bowPosition'),65);
+ }
+});
+test('I7 harnessはHTMLのタグとwindowイベントを再現する',async()=>{
+ const h=await bowHarness();assert.equal(h.element('#down').tagName,'BUTTON');assert.equal(h.element('#up').tagName,'BUTTON');assert.equal(h.element('#bowarea').tagName,'DIV');
+ assert.equal(h.listeners['window:blur'].length,1);h.fire('#down','pointerdown');h.frame(60);h.listeners['window:blur'][0]();h.frame(16);assert.equal(h.read('bow'),0);assert.equal(h.read('held.length'),0);
+});
+
+test('I 4寸法・全指位置で帯の44pxと楽器への包含を検査',()=>{
+ for(const [w,h,portrait] of [[232,280,true],[302,424,true],[332,200,false],[612,390,false],[232,200,true]]){
+  const t=appHarness();t.read(`vertical=()=>${portrait}`);t.element('#instrument').getBoundingClientRect=()=>({width:w,height:h});
+  for(const position of [0,.25,.5]){
+   const length=740*(1-position);t.read(`layoutHit(bowarea,900-.24*${length},900-.045*${length},16,286)`);
+   const s=t.element('#bowarea').style,x=parseFloat(s.left),y=parseFloat(s.top),bw=parseFloat(s.width),bh=parseFloat(s.height);
+   assert.ok(bw>=44&&bh>=44);assert.ok(x>=0&&y>=0);assert.ok(x+bw<=w-2&&y+bh<=h-2);
+  }
+ }
+});
+test('I ボタンの取消・capture喪失・非表示は別IDを無視して解除',async()=>{
+ for(const id of ['#down','#up'])for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  const h=await bowHarness();h.fire(id,'pointerdown',3);h.frame(60);h.fire(id,type,4);assert.equal(h.read('held.length'),1);h.fire(id,type,3);assert.equal(h.read('held.length'),0);h.frame(16);assert.equal(h.read('bow'),0);
+ }
+ const h=await bowHarness();h.fire('#down','pointerdown');h.frame(60);h.read('document.hidden=true');h.listeners.visibilitychange[0]();h.frame(16);assert.equal(h.read('bow'),0);
 });
