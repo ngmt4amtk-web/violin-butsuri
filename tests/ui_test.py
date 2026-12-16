@@ -23,6 +23,43 @@ def in_view(page, selector, width, height):
     return box
 
 
+def check_performance_layout(boxes):
+    instrument = boxes['#instrument']
+    fader = boxes['#pressure-fader']
+    assert fader['height'] >= instrument['height'] * .7, ('short fader', fader, instrument)
+    for selector in ['#fingerboard', '#bowarea', '#pressure-fader']:
+        box = boxes[selector]
+        assert box['width'] >= 44 and box['height'] >= 44, ('small target', selector, box)
+    # Bow and fingerboard intentionally live inside the instrument.
+    bow = boxes['#bowarea']
+    assert bow['x'] >= instrument['x'] and bow['y'] >= instrument['y'], ('bow outside', bow)
+    assert bow['x'] + bow['width'] <= instrument['x'] + instrument['width'], ('bow outside', bow)
+    assert bow['y'] + bow['height'] <= instrument['y'] + instrument['height'], ('bow outside', bow)
+    selectors = ['#instrument', '#bowarea', '#pressure-fader'] + [
+        f'.readings > div:nth-child({i})' for i in range(1, 4)]
+    for i, a in enumerate(selectors):
+        for b in selectors[i + 1:]:
+            if (a, b) == ('#instrument', '#bowarea'):
+                continue
+            x, y = boxes[a], boxes[b]
+            overlap_w = min(x['x'] + x['width'], y['x'] + y['width']) - max(x['x'], y['x'])
+            overlap_h = min(x['y'] + x['height'], y['y'] + y['height']) - max(x['y'], y['y'])
+            assert overlap_w <= 0 or overlap_h <= 0, ('overlap', a, b, x, y)
+
+
+def check_output(level):
+    assert level > 0, ('bow must keep sounding after fader move', level)
+
+
+def performance_layout(page, width, height):
+    selectors = ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader'] + [
+        f'.readings > div:nth-child({i})' for i in range(1, 4)]
+    check_performance_layout({s: in_view(page, s, width, height) for s in selectors})
+    for selector in ['#auto', '#mode', '#slow', '#pressure']:
+        box = in_view(page, selector, width, height)
+        assert box['width'] >= 44 and box['height'] >= 44, ('small target', selector, box)
+
+
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True)
@@ -36,12 +73,14 @@ try:
                     page.goto(f'http://127.0.0.1:{server.server_port}/', wait_until='networkidle')
                     for selector in ['#instrument', '#fingerboard', '#bowarea', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings', '#start']:
                         in_view(page, selector, width, height)
+                    performance_layout(page, width, height)
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'initial overflow {width}'
                     page.click('#start')
                     page.wait_for_selector('#start.ready', state='attached')
                     assert not page.locator('#start').is_visible(), 'start must disappear'
                     for selector in ['#instrument', '#fingerboard', '#bowarea', '#auto', '#mode', '#slow', '#pressure', '#pressure-fader', '#speed', '#pressure-meter', '#beta-meter', '.readings']:
                         in_view(page, selector, width, height)
+                    performance_layout(page, width, height)
                     # Same string as the open A; only its finger position changes.
                     box = page.locator('#fingerboard').bounding_box()
                     old = page.locator('#note').inner_text()
@@ -106,6 +145,7 @@ try:
                     assert abs(float(page.locator('#pressure-fader').get_attribute('aria-valuenow')) - after) < .01
                     assert page.evaluate('bowPointer !== null && pressurePointer !== null && bowPointer !== pressurePointer')
                     assert page.evaluate('Math.abs(bow) > 0'), 'fader must leave bow active'
+                    check_output(page.evaluate('window.__outLevel'))
                     touch('touchEnd', [bow_touch])
                     assert page.evaluate('bowPointer !== null && pressurePointer === null')
                     touch('touchEnd', [])

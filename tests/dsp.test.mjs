@@ -62,12 +62,12 @@ test('無音近傍のshapeは直線へ減衰',()=>{
 
 // Minimal DOM/audio graph harness: no browser, playback or network.
 function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.url),'utf8')){
-  const elements=new Map(),listeners={},connections=[],audioNodes=[];
+  const elements=new Map(),listeners={},connections=[],audioNodes=[],messages=[],clock={now:0};
   const element=id=>{
     if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{setProperty(k,v){this[k]=v}},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
     return elements.get(id);
   };
-  function audio(name){const n={name,connect(next){connections.push([name,next.name]);return next},port:{postMessage(){}},gain:{},threshold:{},ratio:{},getFloatTimeDomainData(a){a.fill(.1)}};audioNodes.push(n);return n}
+  function audio(name){const n={name,connect(next){connections.push([name,next.name]);return next},port:{postMessage(data){messages.push(data)}},gain:{},threshold:{},ratio:{},getFloatTimeDomainData(a){a.fill(.1)}};audioNodes.push(n);return n}
   class Context{
     constructor(){this.sampleRate=48000;this.destination=audio('destination');this.audioWorklet={addModule:async()=>{}}}
     async resume(){} async close(){}
@@ -77,11 +77,11 @@ function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.
   const navigator={};Object.defineProperty(navigator,'audioSession',{get(){return {set type(v){throw Error('optional hint rejected')}}}});
   const document={querySelector:element,querySelectorAll:()=>[],createElement:()=>element(Symbol()),addEventListener(k,f){(listeners[k]??=[]).push(f)}};
   const window={AudioContext:Context,AudioWorkletNode:true,isSecureContext:true,addEventListener(){}};
-  const context=vm.createContext({document,window,navigator,AudioContext:Context,AudioWorkletNode:class{constructor(ctx,name){return audio(name)}},Float32Array,performance:{now:()=>0},requestAnimationFrame(){},matchMedia:()=>({matches:false})});
+  const context=vm.createContext({document,window,navigator,AudioContext:Context,AudioWorkletNode:class{constructor(ctx,name){return audio(name)}},Float32Array,performance:{now:()=>clock.now},requestAnimationFrame(){},matchMedia:()=>({matches:false})});
   vm.runInContext(fs.readFileSync(new URL('../docs/acoustics.js',import.meta.url),'utf8'),context);
   vm.runInContext(source,context);
   const event=(code,tagName='DIV',pointerId=1)=>({code,key:code,repeat:false,target:{tagName},pointerId,clientX:500,clientY:164,preventDefault(){}});
-  return {context,element,listeners,connections,audioNodes,event,read:code=>vm.runInContext(code,context)};
+  return {context,element,listeners,connections,audioNodes,messages,clock,event,read:code=>vm.runInContext(code,context)};
 }
 test('音声開始は任意audioSessionの例外を越え、最終段経由で接続',async()=>{
   const h=appHarness();await h.read('start()');assert.equal(h.read('started'),true);
@@ -132,12 +132,27 @@ test('畳み込み・圧縮後の過大ピークも最終workletで±0.75以内'
 
 });
 
-test('弓を動かしながら接点と別指の圧を変更',()=>{
- const h=appHarness(),fire=(id,type,e)=>h.element(id).events[type].forEach(f=>f(e));
- const e=h.event('', 'DIV',1);fire('#bowarea','pointerdown',e);fire('#pressure-fader','pointerdown',h.event('','DIV',2));
- fire('#bowarea','pointermove',{...e,clientX:550,clientY:200});assert.notEqual(h.read('beta'),.12);assert.notEqual(h.read('bow'),0);
- fire('#pressure-fader','pointermove',{...h.event('','DIV',2),clientY:60});assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);
- fire('#bowarea','wheel',{deltaY:-1,preventDefault(){}});assert.ok(h.read('pressure')>.8);
+test('帯内を弦に沿って動かすとβとworklet送信βが同じ向きに変わる',async()=>{
+ for(const portrait of [false,true]){
+  const h=appHarness();await h.read('start()');
+  h.read(`vertical=()=>${portrait}`);
+  const fire=(id,type,e)=>h.element(id).events[type].forEach(f=>f(e));
+  // At open string length 740, the band spans s=722.4..866.7.
+  const at=s=>({...h.event('', 'DIV',1),clientX:portrait?500:s,clientY:portrait?s/1000*300:164});
+  fire('#bowarea','pointerdown',at(760));
+  const before=h.read('beta'),sentBefore=h.messages.filter(m=>m.beta!==undefined).at(-1).beta;
+  assert.ok(before>.045&&before<.24);assert.equal(sentBefore,before);
+  h.clock.now=40;fire('#bowarea','pointermove',at(820));
+  const after=h.read('beta'),sentAfter=h.messages.filter(m=>m.beta!==undefined).at(-1).beta;
+  assert.ok(after>.045&&after<.24);assert.ok(after<before);assert.ok(sentAfter<sentBefore);assert.equal(sentAfter,after);
+  assert.equal(h.read('bow'),0,'弦に沿う移動は弓速に入れない');
+  h.clock.now=80;const cross={...at(820)};if(portrait)cross.clientX+=30;else cross.clientY+=30;
+  fire('#bowarea','pointermove',cross);assert.notEqual(h.read('bow'),0);assert.equal(h.read('beta'),after);
+  fire('#pressure-fader','pointerdown',{...h.event('','DIV',2),clientY:240});
+  fire('#pressure-fader','pointermove',{...h.event('','DIV',2),clientY:60});
+  assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);assert.notEqual(h.read('bow'),0);
+  fire('#bowarea','wheel',{deltaY:-1,preventDefault(){}});assert.ok(h.read('pressure')>.8);
+ }
 });
 
 test('40msの時間重みで速度を推定し、反転時にゼロを横切る',()=>{
@@ -147,11 +162,22 @@ test('40msの時間重みで速度を推定し、反転時にゼロを横切る'
  assert.ok(values[0]>0&&values.at(-1)<0);assert.ok(values.some(v=>Math.abs(v)<.1));
  const a=appHarness(),b=appHarness();for(let i=0;i<10;i++)a.read('estimateSpeed(2,10)');for(const dt of [3,17,8,22,5,15,30])b.read(`estimateSpeed(${.2*dt},${dt})`);assert.ok(Math.abs(a.read('estimatedSpeed')-b.read('estimatedSpeed'))<1e-12);
 });
-test('感圧は実際の変化で起動し、送信圧・横入力・ARIAを同期',()=>{
- const h=appHarness();h.read('pressureInput({pressure:.3})');assert.equal(h.read('pressureActive'),false);
+test('感圧の実効圧と基準圧を分け、入力往復で二重加算しない',async()=>{
+ const h=appHarness();await h.read('start()');h.read('pressureInput({pressure:.3})');assert.equal(h.read('pressureActive'),false);
  h.read('pressureInput({pressure:.3})');assert.equal(h.read('pressureActive'),false);
  h.read('pressureInput({pressure:.7})');assert.equal(h.read('pressureActive'),true);assert.ok(Math.abs(h.read('sentPressure')-.745)<1e-9);
- assert.equal(h.element('#pressure').value,h.read('sentPressure'));assert.equal(h.element('#pressure-fader')['aria-valuenow'],'0.74');
+ assert.equal(h.element('#pressure').value,.5);assert.equal(h.element('#pressure-fader')['aria-valuenow'],'0.50');
+ const input=h.element('#pressure');input.oninput({target:{value:input.value}});
+ assert.ok(Math.abs(h.read('sentPressure')-.745)<1e-9,'表示された基準圧を入力しても実効圧は変わらない');
+ assert.ok(Math.abs(h.messages.filter(m=>m.pressure!==undefined).at(-1).pressure-.745)<1e-9);
+ const arcs=[];h.element('#schelleng').getContext=()=>new Proxy({},{get:(obj,key)=>obj[key]??((...args)=>{if(key==='arc')arcs.push(args)})});
+ h.read('drawInstrument=()=>{};draw(100)');
+ assert.ok(Math.abs(h.element('#pressure-meter').value-.745)<1e-9);assert.equal(h.element('#pressure-read').textContent,'0.74');
+ const expectedY=320-Math.log(.745/.005)/Math.log(3/.005)*270;
+ assert.ok(Math.abs(arcs.at(-1)[1]-expectedY)<1e-9,'図の点も実効圧');
+ h.read('setPressure(.6)');assert.ok(Math.abs(h.read('sentPressure')-.845)<1e-9);
+ assert.equal(input.value,.6);assert.equal(h.element('#pressure-fader')['aria-valuenow'],'0.60');
+ h.read('setPressure(.5)');
  h.read('bowPointer=1;bowUp({pointerId:1})');assert.equal(h.read('sentPressure'),.5);assert.equal(h.read('pressureActive'),false);
 });
 test('圧フェーダーの高さ・別ID・全キーボード入力',()=>{
@@ -164,4 +190,13 @@ test('圧フェーダーの高さ・別ID・全キーボード入力',()=>{
 test('松脂音を有効にしても音程・ヘルムホルツ判定を維持',()=>{
  const s=new BowedString(sr,440,.7),a=Float64Array.from({length:sr*2},()=>s.tick(.2,.5,.12,.1)+s.rosinOutput);
  assert.equal(s.status,'よく鳴っている');assert.ok(Math.abs(cents(pitch(a,440),440))<5);
+});
+
+test('停止猶予後にbowがゼロへ減衰したら推定速度も消え、再開に残らない',()=>{
+ const h=appHarness();h.read('drawInstrument=()=>{};drawDiagram=()=>{};bowPointer=1;lastMotion=0;bow=.2;estimatedSpeed=1.5');
+ h.read('draw(220)');assert.equal(h.read('bow'),.2,'220msまでは保持');
+ for(let now=280;now<=2000;now+=60)h.read(`draw(${now})`);
+ assert.equal(h.read('bow'),0);assert.equal(h.read('estimatedSpeed'),0);
+ assert.equal(h.read('estimateSpeed(0,16)'),0,'再開時に古い速さで鳴らない');
+ assert.ok(h.read('estimateSpeed(1.6,16)')>0);
 });

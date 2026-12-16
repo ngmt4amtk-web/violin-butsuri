@@ -40,8 +40,9 @@ function updateNote(){const n=noteAt();$('#note').textContent=n.text;$('#cents')
 function select(n){if(n!==selected)send({position:0});selected=n;document.querySelectorAll('[data-string]').forEach((b,i)=>{b.classList.toggle('selected',i===n);b.setAttribute('aria-pressed',i===n)});send({selected,position});updateNote()}
 function setPos(p){position=Math.max(0,Math.min(.5,p));send({position});updateNote()}
 function setBeta(b){beta=Math.max(.045,Math.min(.24,b));$('#distance').value=beta;send({beta})}
+// pressure is the base set by controls; sentPressure includes active sensor pressure.
 function showPressure(){
-  const v=sentPressure;$('#pressure').value=v;const f=$('#pressure-fader');
+  const v=pressure;$('#pressure').value=v;const f=$('#pressure-fader');
   f.setAttribute('aria-valuenow',v.toFixed(2));f.style.setProperty('--pressure',`${v*100}%`);
   $('#pressureValue').textContent=v<.2?'弱い':v>.8?'強い':'普通';
 }
@@ -162,7 +163,7 @@ function drawDiagram(){
 let lastFrame=performance.now(),lastUi=0;
 function draw(now){if(outAnalyser){outAnalyser.getFloatTimeDomainData(outSamples);window.__outLevel=Math.sqrt(outSamples.reduce((sum,v)=>sum+v*v,0)/outSamples.length)}const dt=Math.min(60,now-lastFrame);lastFrame=now;
   // Keep sparse slow pointer events sounding; decay only after a 220ms grace period.
-  if(bowPointer!==null&&now-lastMotion>220){bow*=Math.exp(-dt/160);if(Math.abs(bow)<.001)bow=0;send({bow})}
+  if(bowPointer!==null&&now-lastMotion>220){bow*=Math.exp(-dt/160);if(Math.abs(bow)<.001){bow=0;estimatedSpeed=0}send({bow})}
   if(now-lastUi>60){const speed=activeSpeed(),stopped=speed<.005;let label='弓が止まっている',state='stopped';
     if(pizz){label=window.__level>.0001?'ピチカートの余韻':'ピチカート：指板を押す'}
     else if(!stopped){if(modelStatus==='よく鳴っている'){label='よく鳴っている（ヘルムホルツ）';state='good'}else if(modelStatus==='ギー'){label='ギー（圧が強すぎ）';state='harsh'}else{label='かすれ（圧が弱い・駒に近すぎ）';state='weak'}}
