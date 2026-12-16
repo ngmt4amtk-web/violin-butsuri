@@ -18,7 +18,7 @@ class ViolinProcessor extends AudioWorkletProcessor {
       if(this.slow && this.phase > .9 && relative < .1 && this.frame >= sampleRate/30 && !this.snapshot) this.snapshot=s.shape(160);
       this.phase=relative;
     }
-    if(this.frame>=sampleRate/30 && (!this.slow || this.snapshot)){this.frame=0;const s=this.strings[this.selected];this.port.postMessage({level:Math.sqrt(sum/out.length),shape:this.slow?(this.snapshot||s.shape(160)):s.shape(160),frequency:s.frequency,velocity:this.bow,status:s.status});this.snapshot=null;}
+    if(this.frame>=sampleRate/30 && (!this.slow || this.snapshot)){this.frame=0;const s=this.strings[this.selected];this.port.postMessage({level:Math.sqrt(sum/out.length),shape:this.slow?(this.snapshot||s.shape(160)):s.shape(160),frequency:s.frequency,beta:s.beta,velocity:this.bow,status:s.status});this.snapshot=null;}
     return true;
   }
 }

@@ -22,7 +22,7 @@
 <aside class="analysis" aria-label="音と弓の読み取り">
 <h2>弓を読む</h2>
 <dl class="readings"><div><dt>速さ <span id="speed-word">停止</span></dt><dd><meter id="speed" min="0" max="0.4" value="0" aria-label="弓の速さ"></meter><output id="speed-value">0.00</output></dd></div><div><dt>弓の圧</dt><dd id="pressure-read">0.50</dd></div><div><dt>駒からの距離 β</dt><dd id="beta-read">12.0 %</dd></div></dl>
-<section class="diagram"><h2>シュレリング図</h2><p>弓の距離と圧で、鳴り方が変わる。</p><canvas id="schelleng" width="620" height="420" aria-label="横軸は左が指板寄り、右が駒寄り。縦軸は上が強い圧。緑の範囲はよく鳴る目安"></canvas><p class="legend"><i></i>よく鳴る範囲 <span>● いまの弓</span></p><p class="caption">下線：A開放・速さ0.2の計算実測を基準に表示。上線：理論の目安。この模型では「ギー」は出にくい。状態の言葉は実際の計算を優先します。</p></section>
+<section class="diagram"><h2>シュレリング図</h2><p>弓の距離と圧で、鳴り方が変わる。</p><canvas id="schelleng" width="620" height="420" aria-label="横軸は左が指板寄り、右が駒寄り。縦軸は上が強い圧。緑の範囲はよく鳴る目安"></canvas><p class="legend"><i></i>よく鳴る目安 <span>● いまの弓</span></p><p class="caption">校正条件：A開放・速さ0.2・48kHz。下線は計算実測で、他の速さへは圧を比例換算しています。高い音では計算可能な距離まで駒から離す補正が入り、距離表示と弓の点は補正後です。他弦・指位置・速さ・サンプルレートは未校正で、緑の範囲も参考です。上線：理論の目安。この模型では「ギー」は出にくい。状態の言葉は実際の計算を優先します。</p></section>
 <details><summary>押し方・音の作り方</summary><p>指板の音名は半音の目安。指を離すと開放弦に戻ります。弓の帯の駒寄りをこすると硬い音に。自動の弓なら、指の動きに集中できます。</p><label class="alternative">指の位置 <select id="semitone" aria-label="半音で指の位置を選ぶ"><option value="0">開放弦</option></select></label><label class="alternative">駒からの距離 <input id="distance" type="range" min="0.045" max="0.24" step="0.001" value="0.12"></label><p>PC：1〜4で弦、Z〜/ または A〜; で半音、スペースを押している間は自動の弓。ピチカートは指板を押してはじきます。</p><p>弦を伝わり反射する波（導波管）を計算し、弓との摩擦で動かします。端を揺らす力が、計算した胴の響きに伝わります。録音した音は使っていません。弦の折れ目が回る動きがヘルムホルツ運動です。</p></details>
 </aside>
 </div>

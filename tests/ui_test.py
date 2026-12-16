@@ -25,7 +25,7 @@ def in_view(page, selector, width, height):
 
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel='chrome', headless=True, args=['--autoplay-policy=no-user-gesture-required'])
+        browser = p.chromium.launch(channel='chrome', headless=True)
         try:
             for width, height in [(390, 844), (844, 390), (1280, 800)]:
                 page = browser.new_page(viewport={'width': width, 'height': height})
@@ -58,6 +58,7 @@ try:
                     page.mouse.move(x, y)
                     page.mouse.down()
                     peak = 0
+                    out_peak = 0
                     # Timed moves verify sustained motion, including sparse slow events >100ms.
                     for i in range(1, 17):
                         t = .2 + .6 * (i / 16)
@@ -65,7 +66,9 @@ try:
                                         y if height > width else box['y'] + box['height'] * t)
                         page.wait_for_timeout(115)
                         peak = max(peak, page.evaluate('window.__level'))
+                        out_peak = max(out_peak, page.evaluate('window.__outLevel'))
                     assert peak > 0, f'bow level {width}: {peak}'
+                    assert out_peak > 0, f'final output {width}: {out_peak}'
                     assert page.locator('#speed-word').inner_text() != '停止', f'slow drag stopped {width}'
                     page.screenshot(path=str(shots / f'{width}x{height}-bow.png'), full_page=True)
                     page.mouse.up()
@@ -75,15 +78,16 @@ try:
                         # Focus on the page so Space is the instrument shortcut.
                         page.locator('h1').click()
                         page.keyboard.down('Space')
-                        page.wait_for_function('window.__level > 0')
+                        page.wait_for_function('window.__level > 0 && window.__outLevel > 0')
                         assert page.locator('#auto').get_attribute('aria-pressed') == 'true'
+                        page.locator('#pressure').focus()
                         page.keyboard.up('Space')
                         page.wait_for_timeout(150)
                         assert page.locator('#auto').get_attribute('aria-pressed') == 'false'
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'overflow {width}'
                     assert not errors, errors
                     page.screenshot(path=str(shots / f'{width}x{height}.png'), full_page=True)
-                    print(f'{width}x{height}: OK (drag peak {peak:.6f})', flush=True)
+                    print(f'{width}x{height}: OK (drag peak {peak:.6f}, final RMS {out_peak:.6f})', flush=True)
                 finally:
                     if errors:
                         print(f'{width}x{height}: console/page errors: {errors}', flush=True)
