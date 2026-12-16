@@ -17,14 +17,17 @@ async function start(){
     ctx=new AudioContext();await ctx.resume();
     await ctx.audioWorklet.addModule('dsp-core.js');await ctx.audioWorklet.addModule('string-worklet.js');await ctx.audioWorklet.addModule('peak-worklet.js');
     node=new AudioWorkletNode(ctx,'violin-string');
-    const conv=ctx.createConvolver(),buf=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.4),ctx.sampleRate),ir=buf.getChannelData(0);
-    const modes=[275,340,395,460,530,570,680,790,920,1030,1150,1280,1400,1550,1700,1850,2000,2150,2300,2450,2600,2750,2900,3050,3200,3400,3650,3900,4200,4600];
-    for(let i=0;i<ir.length;i++){const t=i/ctx.sampleRate;let v=0;for(let j=0;j<modes.length;j++){const f=modes[j],amp=j<6?1:.35;v+=amp*Math.sin(2*Math.PI*f*t)*Math.exp(-t*(13+f/230))}ir[i]=v*.012}
-    conv.buffer=buf;const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-14;limiter.ratio.value=5;
-    const gain=ctx.createGain();gain.gain.value=.8;
-    const peak=new AudioWorkletNode(ctx,'violin-peak');
+    const conv=ctx.createConvolver(),buf=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.4),ctx.sampleRate);
+    buf.getChannelData(0).set(bodyImpulse(ctx.sampleRate));conv.normalize=false;conv.buffer=buf;
+    const gain=ctx.createGain();gain.gain.value=1.5;
+    const room=ctx.createConvolver(),roomBuffer=ctx.createBuffer(2,Math.floor(ctx.sampleRate*1.4),ctx.sampleRate);
+    for(let ch=0;ch<2;ch++)roomBuffer.getChannelData(ch).set(roomImpulse(ctx.sampleRate,ch));
+    room.normalize=false;room.buffer=roomBuffer;
+    const wet=ctx.createGain();wet.gain.value=.12;
+    const peak=new AudioWorkletNode(ctx,'violin-peak',{outputChannelCount:[2]});
     outAnalyser=ctx.createAnalyser();outAnalyser.fftSize=2048;outSamples=new Float32Array(outAnalyser.fftSize);
-    node.connect(conv).connect(limiter).connect(gain).connect(peak).connect(outAnalyser).connect(ctx.destination);
+    node.connect(conv).connect(gain);gain.connect(peak);gain.connect(room).connect(wet).connect(peak);
+    peak.connect(outAnalyser).connect(ctx.destination);
     node.port.onmessage=e=>{window.__level=e.data.level;shape=e.data.shape;frequency=e.data.frequency;effectiveBeta=e.data.beta;modelStatus=e.data.status};
     node.onprocessorerror=()=>{$('#hint').textContent='音の計算が停止しました。ページを再読み込みしてください。'};
     started=true;send({selected,position,beta,pressure,auto,pizz,bow,slow});
@@ -37,24 +40,32 @@ function updateNote(){const n=noteAt();$('#note').textContent=n.text;$('#cents')
 function select(n){if(n!==selected)send({position:0});selected=n;document.querySelectorAll('[data-string]').forEach((b,i)=>{b.classList.toggle('selected',i===n);b.setAttribute('aria-pressed',i===n)});send({selected,position});updateNote()}
 function setPos(p){position=Math.max(0,Math.min(.5,p));send({position});updateNote()}
 function setBeta(b){beta=Math.max(.045,Math.min(.24,b));$('#distance').value=beta;send({beta})}
+function setPressure(v){pressure=Math.max(0,Math.min(1,v));$('#pressure').value=pressure;$('#pressure-fader').value=pressure;$('#pressureValue').textContent=pressure<.2?'弱い':pressure>.8?'強い':'普通';send({pressure})}
 function vertical(){return matchMedia('(max-width: 600px) and (orientation: portrait)').matches}
 function canonical(e){const r=stage.getBoundingClientRect();return vertical()?{s:(e.clientY-r.top)/r.height*1000,t:(e.clientX-r.left)/r.width*300}:{s:(e.clientX-r.left)/r.width*1000,t:(e.clientY-r.top)/r.height*300}}
-let fingerPointer=null,bowPointer=null,last=null,lastMotion=0,pendingPluck=false;
+let fingerPointer=null,bowPointer=null,pressurePointer=null,last=null,lastMotion=0,pendingPluck=false,pressureSeen=null,pressureActive=false,bowTravel=0;
+function pressureInput(e){if(e.pressure>0 && e.pressure!==.5){if(pressureSeen!==null && Math.abs(e.pressure-pressureSeen)>.001)pressureActive=true;pressureSeen=e.pressure}else if(pressureSeen!==null && e.pressure===.5)pressureActive=true;if(pressureActive){$('#pressure-hint').textContent="押し込みで圧";send({pressure:Math.min(1,pressure+e.pressure*.35)})}}
 function pluck(){if(node)node.port.postMessage({type:'pluck',position:.2});else pendingPluck=true}
 finger.addEventListener('pointerdown',e=>{e.preventDefault();if(fingerPointer!==null)return;start();fingerPointer=e.pointerId;finger.setPointerCapture(e.pointerId);const p=canonical(e);select(Math.max(0,Math.min(3,Math.round((p.t-112)/26))));setPos((p.s-NUT)/LENGTH);if(pizz)pluck()});
 finger.addEventListener('pointermove',e=>{if(e.pointerId===fingerPointer)setPos((canonical(e).s-NUT)/LENGTH)});
 function fingerUp(e){if(e.pointerId===fingerPointer){fingerPointer=null;setPos(0);$('#semitone').value='0'}}
 finger.addEventListener('pointerup',fingerUp);finger.addEventListener('pointercancel',fingerUp);finger.addEventListener('lostpointercapture',fingerUp);
-bowarea.addEventListener('pointerdown',e=>{e.preventDefault();if(bowPointer!==null)return;start();bowPointer=e.pointerId;bowarea.setPointerCapture(e.pointerId);last={x:e.clientX,y:e.clientY,t:performance.now()};lastMotion=last.t;setBeta((BRIDGE-canonical(e).s)/(LENGTH*(1-position)))});
+bowarea.addEventListener('pointerdown',e=>{e.preventDefault();if(bowPointer!==null)return;start();bowarea.focus();bowPointer=e.pointerId;bowarea.setPointerCapture(e.pointerId);last={x:e.clientX,y:e.clientY,t:performance.now()};lastMotion=last.t;pressureSeen=null;pressureActive=false;pressureInput(e);setBeta((BRIDGE-canonical(e).s)/(LENGTH*(1-position)))});
 bowarea.addEventListener('pointermove',e=>{if(e.pointerId!==bowPointer)return;const now=performance.now(),dt=Math.max(1,now-last.t),delta=vertical()?e.clientX-last.x:e.clientY-last.y;
-  const target=Math.max(-.4,Math.min(.4,delta/dt*.16)),a=1-Math.exp(-dt/65);bow+=(target-bow)*a;
+  const speed=Math.min(.4,Math.abs(delta/dt)*.4/3);bow=Math.sign(delta)*speed;bowTravel=Math.max(-90,Math.min(90,bowTravel+delta));pressureInput(e);
   if(Math.abs(delta)>.05)lastMotion=now;setBeta((BRIDGE-canonical(e).s)/(LENGTH*(1-position)));send({bow});last={x:e.clientX,y:e.clientY,t:now};
 });
-function bowUp(e){if(e.pointerId===bowPointer){bowPointer=null;bow=0;last=null;send({bow:0})}}
+function bowUp(e){if(e.pointerId===bowPointer){bowPointer=null;bow=0;last=null;pressureActive=false;$('#pressure-hint').textContent='上が強い';send({bow:0,pressure})}}
 bowarea.addEventListener('pointerup',bowUp);bowarea.addEventListener('pointercancel',bowUp);bowarea.addEventListener('lostpointercapture',bowUp);
 $('#start').onclick=start;
 document.querySelectorAll('[data-string]').forEach(b=>b.onclick=()=>{start();select(+b.dataset.string)});
-$('#pressure').oninput=e=>{pressure=+e.target.value;$('#pressureValue').textContent=pressure<.2?'弱い':pressure>.8?'強い':'普通';send({pressure})};
+$('#pressure').oninput=e=>setPressure(+e.target.value);
+const fader=$('#pressure-fader');
+fader.addEventListener('pointerdown',e=>{if(pressurePointer!==null)return;pressurePointer=e.pointerId;fader.setPointerCapture(e.pointerId)});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])fader.addEventListener(type,e=>{if(e.pointerId===pressurePointer)pressurePointer=null});
+fader.addEventListener('input',e=>setPressure(+e.target.value));
+bowarea.addEventListener('wheel',e=>{e.preventDefault();setPressure(pressure-Math.sign(e.deltaY)*.03)},{passive:false});
+bowarea.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();setPressure(pressure+(e.key==='ArrowUp'?.03:-.03))}});
 $('#distance').oninput=e=>setBeta(+e.target.value);
 $('#mode').onclick=()=>{pizz=!pizz;$('#mode').textContent=pizz?'弓に戻す':'ピチカート';$('#mode').setAttribute('aria-pressed',pizz);send({pizz});$('#hint').textContent=pizz?'指板を押して、弦をはじく':'弓の帯をこする · 指板を押して音を変える'};
 $('#slow').onclick=()=>{slow=!slow;$('#slow').textContent=slow?'表示：スロー':'表示：そのまま';$('#view-label').textContent=slow?'スロー':'そのまま';$('#slow').setAttribute('aria-pressed',slow);send({slow})};
@@ -99,7 +110,7 @@ function drawInstrument(){
   c.fillStyle='#ddc398';c.strokeStyle='#735439';c.lineWidth=2;c.beginPath();c.moveTo(887,90);c.quadraticCurveTo(875,151,887,212);c.lineTo(906,212);c.quadraticCurveTo(898,150,906,90);c.closePath();c.fill();c.stroke();
   const startS=NUT+position*LENGTH,length=BRIDGE-startS,band0=BRIDGE-.24*length,band1=BRIDGE-.045*length,bowS=BRIDGE-(started?effectiveBeta:beta)*length;
   c.fillStyle='rgba(245,226,183,.42)';c.fillRect(band0,22,band1-band0,260);c.setLineDash([4,5]);c.strokeStyle='#82633e';c.lineWidth=1;c.strokeRect(band0,22,band1-band0,260);c.setLineDash([]);
-  c.fillStyle='#d6c9a8';c.fillRect(bowS-3,18,6,266);c.fillStyle='#624832';c.fillRect(bowS+4,10,7,280);
+  c.fillStyle='#d6c9a8';c.fillRect(bowS-3,18+bowTravel,6,266);c.fillStyle='#624832';c.fillRect(bowS+4,10+bowTravel,7,280);
   // Semitone marks use actual open-string lengths. Labels are secondary references.
   for(let k=1;k<=12;k++){const s=NUT+(1-2**(-k/12))*LENGTH;c.strokeStyle=k===12?'#b09b72':'#5f5747';c.lineWidth=.8;c.beginPath();c.moveTo(s,104);c.lineTo(s,200);c.stroke();for(let j=0;j<4;j++)text(noteAt(1-2**(-k/12),j).short,s-5,STRING_Y[j]-7,v?9:10,'#d8c8a6')}
   for(let j=0;j<4;j++){
@@ -111,7 +122,7 @@ function drawInstrument(){
   }
   if(position>0){c.beginPath();c.arc(startS,STRING_Y[selected],10,0,7);c.fillStyle='#e7b365';c.fill();c.strokeStyle='#3d2e20';c.lineWidth=2;c.stroke();text(noteAt().text,startS-22,230,13,'#362a20')}
   c.beginPath();c.arc(bowS,STRING_Y[selected],5,0,7);c.fillStyle='#fff3c4';c.fill();c.strokeStyle='#55452c';c.lineWidth=2;c.stroke();
-  text('ナット',NUT,69,11);text('駒',BRIDGE,67,12);text(v?'← 弓の帯 →':'↕ 弓の帯', (band0+band1)/2,264,12,'#4d3925');
+  text('ナット',NUT,69,11);text('駒',BRIDGE,67,12);text(v?'← こする →':'↕ こする', (band0+band1)/2,264,15,'#4d3925');
   c.restore();
   layoutHit(finger,NUT,NUT+LENGTH*.5,78,224);layoutHit(bowarea,band0,band1,16,286);
 }
@@ -136,7 +147,7 @@ function draw(now){if(outAnalyser){outAnalyser.getFloatTimeDomainData(outSamples
   if(now-lastUi>60){const speed=activeSpeed(),stopped=speed<.005;let label='弓が止まっている',state='stopped';
     if(pizz){label=window.__level>.0001?'ピチカートの余韻':'ピチカート：指板を押す'}
     else if(!stopped){if(modelStatus==='よく鳴っている'){label='よく鳴っている（ヘルムホルツ）';state='good'}else if(modelStatus==='ギー'){label='ギー（圧が強すぎ）';state='harsh'}else{label='かすれ（圧が弱い・駒に近すぎ）';state='weak'}}
-    $('#status').textContent=label;$('#status').dataset.state=state;$('#speed').value=speed;$('#speed-value').textContent=speed.toFixed(2);$('#speed-word').textContent=stopped?'停止':speed<.08?'遅い':speed<.25?'普通':'速い';$('#pressure-read').textContent=pressure.toFixed(2);$('#beta-read').textContent=`${((started?effectiveBeta:beta)*100).toFixed(1)} %`;drawDiagram();lastUi=now;
+    $('#status').textContent=label;$('#status').dataset.state=state;$('#speed').value=speed;$('#speed-value').textContent=(speed*100).toFixed(0)+' cm/秒（目安）';$('#pressure-meter').value=pressure;$('#beta-meter').value=started?effectiveBeta:beta;$('#speed-word').textContent=stopped?'停止':speed<.08?'遅い':speed<.25?'普通':'速い';$('#pressure-read').textContent=pressure.toFixed(2);$('#beta-read').textContent=`${((started?effectiveBeta:beta)*100).toFixed(1)} %`;drawDiagram();lastUi=now;
   }
   drawInstrument();requestAnimationFrame(draw);
 }

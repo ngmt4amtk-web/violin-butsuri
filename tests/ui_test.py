@@ -27,7 +27,7 @@ try:
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True)
         try:
-            for width, height in [(390, 844), (844, 390), (1280, 800)]:
+            for width, height in [(320, 700), (390, 844), (844, 390), (1280, 800)]:
                 page = browser.new_page(viewport={'width': width, 'height': height})
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
@@ -84,6 +84,12 @@ try:
                         page.keyboard.up('Space')
                         page.wait_for_timeout(150)
                         assert page.locator('#auto').get_attribute('aria-pressed') == 'false'
+                    # Simultaneous pointer IDs: move the bow, then adjust the pressure fader.
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.locator('#pressure-fader').evaluate('(e) => { e.value = .8; e.dispatchEvent(new Event("input", {bubbles:true})); }')
+                    assert float(page.locator('#pressure').input_value()) == .8
+                    page.mouse.up()
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'overflow {width}'
                     assert not errors, errors
                     page.screenshot(path=str(shots / f'{width}x{height}.png'), full_page=True)

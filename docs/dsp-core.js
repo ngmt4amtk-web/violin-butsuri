@@ -19,11 +19,12 @@ class BowedString {
     this.bb = new DelayLine(size); this.rb = new DelayLine(size);
     this.frequency = frequency; this.targetFrequency = frequency;
     this.beta = .12; this.targetBeta = .12; this.low = 0; this.energy = 0; this.status = '待機中';
+    this.noiseSeed=1234567;this.noiseLow=0;this.noiseBand=0;
     this.history = new Float64Array(2048); this.hpos = 0; this.count = 0;
   }
   setPosition(x) { this.targetFrequency = this.openFrequency / (1 - Math.max(0, Math.min(.75, x))); }
   reset() { for (const d of [this.bn,this.nb,this.bb,this.rb]) d.clear(); this.low = 0; this.energy = 0; }
-  tick(bow = 0, pressure = .5, beta = .12) {
+  tick(bow = 0, pressure = .5, beta = .12, rosin = 0) {
     this.targetBeta = Math.max(.045, Math.min(.24, beta));
     this.frequency += (this.targetFrequency - this.frequency) * .002;
     this.beta += (this.targetBeta - this.beta) * .002;
@@ -32,7 +33,10 @@ class BowedString {
     const {short, long} = this.lengths();
     const fromNut = this.nb.read(long), fromBridge = this.rb.read(short);
     const velocity = fromNut + fromBridge;
-    const delta = bow - velocity;
+    // A very quiet, deterministic band-limited rosin texture, excited only while bowing.
+    this.noiseSeed=(Math.imul(this.noiseSeed,1664525)+1013904223)>>>0;
+    const white=this.noiseSeed/2147483648-1;this.noiseLow+=.25*(white-this.noiseLow);this.noiseBand+=.025*(this.noiseLow-this.noiseBand);
+    const delta = bow - velocity + (this.noiseLow-this.noiseBand)*rosin*.0001;
     const slope = 5 - 4 * Math.max(0, Math.min(1, pressure));
     const friction = Math.min(1, Math.pow(Math.abs(slope * delta) + .75, -4));
     const added = delta * friction * (pressure > .005 ? 1 : 0);

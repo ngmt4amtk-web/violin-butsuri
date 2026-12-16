@@ -64,7 +64,7 @@ test('無音近傍のshapeは直線へ減衰',()=>{
 function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.url),'utf8')){
   const elements=new Map(),listeners={},connections=[],audioNodes=[];
   const element=id=>{
-    if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
+    if(!elements.has(id))elements.set(id,{tagName:'DIV',value:0,dataset:{},style:{},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=String(v)},append(){},setPointerCapture(){},focus(){},addEventListener(k,f){(this.events[k]??=[]).push(f)},events:{},getBoundingClientRect(){return {left:0,top:0,width:1000,height:300}}});
     return elements.get(id);
   };
   function audio(name){const n={name,connect(next){connections.push([name,next.name]);return next},port:{postMessage(){}},gain:{},threshold:{},ratio:{},getFloatTimeDomainData(a){a.fill(.1)}};audioNodes.push(n);return n}
@@ -72,23 +72,24 @@ function appHarness(source=fs.readFileSync(new URL('../docs/app.js',import.meta.
     constructor(){this.sampleRate=48000;this.destination=audio('destination');this.audioWorklet={addModule:async()=>{}}}
     async resume(){} async close(){}
     createConvolver(){return audio('convolver')}createDynamicsCompressor(){return audio('compressor')}createGain(){return audio('gain')}createAnalyser(){return audio('analyser')}
-    createBuffer(ch,n){const data=new Float32Array(n);return {getChannelData:()=>data}}
+    createBuffer(ch,n){const data=Array.from({length:ch},()=>new Float32Array(n));return {getChannelData:i=>data[i]}}
   }
   const navigator={};Object.defineProperty(navigator,'audioSession',{get(){return {set type(v){throw Error('optional hint rejected')}}}});
   const document={querySelector:element,querySelectorAll:()=>[],createElement:()=>element(Symbol()),addEventListener(k,f){(listeners[k]??=[]).push(f)}};
   const window={AudioContext:Context,AudioWorkletNode:true,isSecureContext:true,addEventListener(){}};
   const context=vm.createContext({document,window,navigator,AudioContext:Context,AudioWorkletNode:class{constructor(ctx,name){return audio(name)}},Float32Array,performance:{now:()=>0},requestAnimationFrame(){},matchMedia:()=>({matches:false})});
+  vm.runInContext(fs.readFileSync(new URL('../docs/acoustics.js',import.meta.url),'utf8'),context);
   vm.runInContext(source,context);
   const event=(code,tagName='DIV',pointerId=1)=>({code,key:code,repeat:false,target:{tagName},pointerId,clientX:500,clientY:164,preventDefault(){}});
   return {context,element,listeners,connections,audioNodes,event,read:code=>vm.runInContext(code,context)};
 }
 test('音声開始は任意audioSessionの例外を越え、最終段経由で接続',async()=>{
   const h=appHarness();await h.read('start()');assert.equal(h.read('started'),true);
-  assert.deepEqual(h.connections,[['violin-string','convolver'],['convolver','compressor'],['compressor','gain'],['gain','violin-peak'],['violin-peak','analyser'],['analyser','destination']]);
-  assert.equal(h.audioNodes.find(n=>n.name==='gain').gain.value,.8);
+  assert.deepEqual(h.connections,[['violin-string','convolver'],['convolver','gain'],['gain','violin-peak'],['gain','convolver'],['convolver','gain'],['gain','violin-peak'],['violin-peak','analyser'],['analyser','destination']]);
+  assert.equal(h.audioNodes.find(n=>n.name==='gain').gain.value,1.5);
 });
 test('同じ領域の2本目を無視し、解除もポインターID照合',()=>{
-  for(const [id,variable] of [['#fingerboard','fingerPointer'],['#bowarea','bowPointer'],['#auto','autoPointer']]){
+  for(const [id,variable] of [['#fingerboard','fingerPointer'],['#bowarea','bowPointer'],['#auto','autoPointer'],['#pressure-fader','pressurePointer']]){
     const h=appHarness();const fire=(type,pointerId)=>h.element(id).events[type].forEach(f=>f(h.event('', 'DIV',pointerId)));
     fire('pointerdown',1);fire('pointerdown',2);assert.equal(h.read(variable),1);
     for(const type of ['pointerup','pointercancel','lostpointercapture']){fire(type,2);assert.equal(h.read(variable),1)}
@@ -122,11 +123,19 @@ test('畳み込み・圧縮後の過大ピークも最終workletで±0.75以内'
   for(let offset=0;offset<ir.length+excitation.length;offset+=128){
     input.fill(0);
     for(let i=0;i<128;i++)for(let j=0;j<excitation.length;j++)input[i]+=(ir[offset+i-j]||0)*excitation[j];
-    for(const v of input)beforePeak=Math.max(beforePeak,Math.abs(v*.8));
-    for(let i=0;i<128;i++)input[i]*=.8;
+    for(const v of input)beforePeak=Math.max(beforePeak,Math.abs(v*1.5));
+    for(let i=0;i<128;i++)input[i]*=1.5;
     processor.process([[input]],[[output]]);
     for(const v of output){assert.ok(Number.isFinite(v)&&Math.abs(v)<=.75);afterPeak=Math.max(afterPeak,Math.abs(v))}
   }
   assert.ok(beforePeak>1);assert.ok(afterPeak>0);
 
+});
+
+test('弓を動かしながら接点と別指の圧を変更',()=>{
+ const h=appHarness(),fire=(id,type,e)=>h.element(id).events[type].forEach(f=>f(e));
+ const e=h.event('', 'DIV',1);fire('#bowarea','pointerdown',e);fire('#pressure-fader','pointerdown',h.event('','DIV',2));
+ fire('#bowarea','pointermove',{...e,clientX:550,clientY:200});assert.notEqual(h.read('beta'),.12);assert.notEqual(h.read('bow'),0);
+ fire('#pressure-fader','input',{target:{value:'0.8'}});assert.equal(h.read('pressure'),.8);assert.equal(h.read('bowPointer'),1);assert.equal(h.read('pressurePointer'),2);
+ fire('#bowarea','wheel',{deltaY:-1,preventDefault(){}});assert.ok(h.read('pressure')>.8);
 });
