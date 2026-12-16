@@ -2,3 +2,4 @@ tests/.deps/
 tests/shots/
 work_*.log
 __pycache__/
+依頼*.md
