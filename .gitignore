@@ -1,0 +1,4 @@
+tests/.deps/
+tests/shots/
+work_*.log
+__pycache__/
