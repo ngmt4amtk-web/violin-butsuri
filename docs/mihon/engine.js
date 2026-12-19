@@ -40,7 +40,7 @@ class StringModel{
 class ViolinEngine{
   constructor(sr,body){this.sr=sr;this.OS=2;this.fs=sr*2;this.s=STR.map(d=>new StringModel(d,this.fs));
     this.sel=2;this.vb=0;this.vbT=0;this.N=0;this.NT=0;this.beta=.1;this.betaT=.1;this.theta=0;this.tauH=3e-5;this.noise=TUNE.nz;this.seed=20261219;this.nz=0;this.nz2=0;
-    this.slip=0;this.slipAvg=0;this.pl=null;this.outL=0;this.outR=0;this.n=0;this.sticking=true;this.releases=0;this.lastRel=0;this.relT=[];this.contactF=0;this.drift=0;this.driftT=0;
+    this.slip=0;this.slipAvg=0;this.pl=null;this.outL=0;this.outR=0;this.n=0;this.sticking=true;this.releases=0;this.lastRel=0;this.epT=new Float64Array(512);this.epD=new Float64Array(512);this.epN=0;this.ph0=0;this.on0=0;this.jSel=2;this.contactF=0;this.drift=0;this.driftT=0;
     this.snap=null;this.snapReady=null;this.lastSnap=-1e9;this.resets=0;this.ring=0;const c=t=>1-Math.exp(-1/(this.fs*t));this.kB=c(.0095);this.kN=c(.0065);this.kP=c(.0174);this.kS=c(.0065);this.kTch=c(.0052);this.kSl=c(.0208);this.kNz=c(4.2e-5);this.kNz2=c(5.15e-4);this.kT=c(7.5e-6);this.ktD=(1-this.kT)/this.kT;this.kCool=1-c(.0208);this.setBody(body)}
   setBody(b){Object.assign(this,b.ready?b:ViolinEngine.prepare(b,this.sr));this.snap=this.snapReady=null}
   static prepare(b,sr){const t={ready:true,sr};ViolinEngine.prototype.fill.call(t,b);return t}
@@ -52,7 +52,7 @@ class ViolinEngine{
       // 音圧 = A*速度 + B*加速度/ω。加速度 = φF - ηω v - ω²q
       for(const [P,X,Q,G] of [[b.pL,'LA','Lq','LF'],[b.pR,'RA','Rq','RF']]){const B=P[1][k];this[X][k]=P[0][k]-B*2*z;this[Q][k]=-B*w;for(let j=0;j<4;j++)this[G][j]+=B/w*b.phi[j][k]}}
     this.bx=Float64Array.from(b.bridgeX);this.vis=Int32Array.from(b.vis)}
-  reset(){this.snap=this.snapReady=null;for(const s of this.s){for(const l of [s.nut,s.toB,s.fromB,s.tn,s.tb])l.clear();s.lpN=s.lpT1=s.lpT2=s.vbr=s.F=0}this.q.fill(0);this.v.fill(0);this.theta=0}
+  reset(){this.forget();this.snap=this.snapReady=null;for(const s of this.s){for(const l of [s.nut,s.toB,s.fromB,s.tn,s.tb])l.clear();s.lpN=s.lpT1=s.lpT2=s.vbr=s.F=0}this.q.fill(0);this.v.fill(0);this.theta=0}
   // bow: {string, speed m/s(+=ダウン), force N, beta}
   bow(o){if(o.string!==undefined)this.sel=o.string;if(o.speed!==undefined)this.vbT=o.speed;if(o.force!==undefined)this.NT=o.force;if(o.beta!==undefined)this.betaT=o.beta}
   finger(i,stop,touch){const s=this.s[i];s.stopT=Math.max(0,Math.min(.82,stop));s.touchT=touch===undefined?(stop>0?1:0):touch}
@@ -77,8 +77,8 @@ class ViolinEngine{
           if(Fs>lim){F=lim}else if(Fs<-lim){F=-lim}else F=Fs;
           const slip=Math.abs(F)>=lim;if(slip)sl=Math.abs(this.vb-vh-F*Y);
           this.theta+=(mu*sl-this.theta)/(this.tauH*fs);if(this.theta<0)this.theta=0;
-          if(slip&&this.sticking){this.releases++;this.relT.push(this.n+os*.5);if(this.relT.length>48)this.relT.shift();if(this.snap===null&&this.n-this.lastSnap>=this.sr*.06)this.startSnap()}
-          this.sticking=!slip;this.slip=sl;this.slipAvg+=((slip?1:0)-this.slipAvg)*this.kSl;this.contactF=F}
+          if(slip&&this.sticking){this.releases++;this.epN++;this.epT[this.epN&511]=this.ph0+os/T;this.epD[this.epN&511]=0;if(this.snap===null&&this.n-this.lastSnap>=this.sr*.06)this.startSnap()}
+          if(slip)this.epD[this.epN&511]+=sl;this.sticking=!slip;this.slip=sl;this.slipAvg+=((slip?1:0)-this.slipAvg)*this.kSl;this.contactF=F}
         else if(on){this.theta*=this.kCool;this.slip=0;this.contactF=0;this.sticking=true}
         const dv=F/(2*s.Z),dt=F/(2*zt);
         s.nut.push(fromBr+dv);s.toB.push(fromNut+dv);s.tn.push(s.lpT2+dt);s.tb.push(s.lpT1+dt);
@@ -93,7 +93,7 @@ class ViolinEngine{
       q[k]=nq;v[k]=nv;v0+=p0[k]*nv;v1+=p1[k]*nv;v2+=p2[k]*nv;v3+=p3[k]*nv;L+=LA[k]*nv+Lq[k]*nq;R+=RA[k]*nv+Rq[k]*nq}
     S[0].vbr=v0;S[1].vbr=v1;S[2].vbr=v2;S[3].vbr=v3;S[0].F=S[1].F=S[2].F=S[3].F=0;
     this.outL=L+this.LF[0]*F0+this.LF[1]*F1+this.LF[2]*F2+this.LF[3]*F3;this.outR=R+this.RF[0]*F0+this.RF[1]*F1+this.RF[2]*F2+this.RF[3]*F3;
-    this.bridgeF=[F0,F1,F2,F3][this.sel];this.n++;if(this.snap&&this.snap.sel!==this.sel)this.snap=null;if(this.snap)this.snapStep();else if(this.n-this.lastSnap>this.sr*.12){const z=this.s[this.sel];this.ring+=.01*(Math.abs(z.vs)-this.ring);if(this.ring>2e-4)this.startSnap()}
+    this.bridgeF=[F0,F1,F2,F3][this.sel];this.n++;this.ph0+=2/this.s[this.sel].T;if(this.sel!==this.jSel||this.N<.02||Math.abs(this.vb)<.004){this.jSel=this.sel;this.forget()}if(this.snap&&this.snap.sel!==this.sel)this.snap=null;if(this.snap)this.snapStep();else if(this.n-this.lastSnap>this.sr*.12){const z=this.s[this.sel];this.ring+=.01*(Math.abs(z.vs)-this.ring);if(this.ring>2e-4)this.startSnap()}
     if(!(Math.abs(this.outL)<1e4&&Math.abs(this.outR)<1e4)){this.resets++;this.reset();this.outL=this.outR=0}
   }
   // --- 画面へ渡す記録: 弦がすべり始めた時から1周期を PH 枚に切って写す
@@ -109,12 +109,26 @@ class ViolinEngine{
     if(c.i>=PH){ // 弓の平均の引きずり分を除き、速度の積分の任意定数（時間平均の形）を0にそろえる
       const S=M+KV+4,last=new Float64Array(M);for(let i=0;i<M;i++)last[i]=c.dis[i];for(let p=0;p<PH;p++)for(let i=0;i<M;i++)c.buf[p*S+i]-=c.avg[i]+last[i]*(p/PH-.5+.5/PH);
       this.snapReady={PH,M,KV,buf:c.buf,period:c.T/this.sr,string:c.sel,stop:c.stop,beta:this.s[c.sel].bt,quiet:c.quiet};this.snap=null;this.lastSnap=this.n}}
-  // 今の鳴り方: ヘルムホルツ（1周期に1回すべる）/ 表面（何度もすべる）/ つぶれ（周期が乱れる）
-  regime(){const s=this.s[this.sel],P=s.T/2,r=this.relT,n=this.n;if(this.N<.02||Math.abs(this.vb)<.004)return 'idle';
-    const a=r.filter(t=>n-t<P*14);if(a.length<3)return n-(r[r.length-1]||0)>P*6?'stuck':'start';const d=[];let per=0,mul=0;
-    // 1周期より十分短い間のすべり直しは、まとめて1回と数える
-    const g=[a[0]];for(let i=1;i<a.length;i++)if(a[i]-g[g.length-1]>P*.12)g.push(a[i]);for(let i=1;i<g.length;i++)d.push((g[i]-g[i-1])/P);
-    for(const x of d){if(Math.abs(x-1)<.06)per++;else if(x<.94)mul++}return per>=d.length*.75?'helmholtz':mul>=d.length*.5?'surface':'raucous'}
+  // 今の鳴り方。すべりの1回ごとに「いつ・どれだけ」を見て決める。
+  //   helmholtz 1周期に大きなすべりが1回 / flat 同じだが周期が伸びて音が低い（圧が強い）
+  //   surface   1周期に何度もすべるか、滑りっぱなし（圧が足りない）
+  //   raucous   すべりの間隔が乱れる、まばら（圧が強すぎる） / stuck すべらない
+  // 時刻は「何周期進んだか」で数えるので、指を滑らせても間隔は1周期のまま
+  forget(){this.on0=this.ph0;this.slipAvg=0}
+  regime(){if(this.N<.02||Math.abs(this.vb)<.004)return 'idle';
+    const n=this.ph0,t=[],d=[],i0=Math.max(1,this.epN-510);let mx=0,last=0;
+    for(let i=i0;i<=this.epN;i++){const a=this.epT[i&511],z=this.epD[i&511];if(n-a>14||a<this.on0)continue;
+      // すぐ続けてのすべり直しは1回にまとめる（まとめるのは0.3周期まで）
+      if(t.length&&a-last<.05&&a-t[t.length-1]<.3)d[d.length-1]+=z;else{t.push(a);d.push(z)}last=a}
+    if(this.slipAvg>.6)return 'surface';
+    if(n-this.on0<14||(i0>1&&n-this.epT[i0&511]<14))return 'start';
+    for(const z of d)mx=Math.max(mx,z);const g=t.filter((_,i)=>d[i]>mx*.2);
+    if(g.length<4)return g.length?'raucous':'stuck';
+    // 1周期あとにも同じすべりがあるか（繰り返しているか）と、その周期の長さ
+    let hit=0,all=0,sum=0;for(const a of g){if(a+1.12>n)continue;all++;let best=1,w=0;for(const b of g){const x=b-a-1;if(Math.abs(x)<Math.abs(best)){best=x;w=x}}if(Math.abs(best)<.1){hit++;sum+=w}}
+    const per=g.length/(g[g.length-1]-g[0]+1),rep=all?hit/all:0,late=hit?sum/hit:0;
+    if(rep>=.7)return per>1.35?'surface':late>.035?'flat':'helmholtz';
+    return per>1.35&&this.slipAvg>.3?'surface':'raucous'}
 }
 globalThis.ViolinEngine=ViolinEngine;globalThis.VIOLIN_STRINGS=STR;
 })();

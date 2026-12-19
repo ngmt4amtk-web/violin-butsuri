@@ -426,9 +426,9 @@ $('closeGraphs').onclick=dismiss
 $('help').onclick=()=>{dismiss();$('guide').showModal()}
 $('close').onclick=()=>$('guide').close()
 
-const words={idle:'',helmholtz:'よく鳴っている',surface:'うわすべり（圧が足りない）',
+const words={idle:'',start:'',helmholtz:'よく鳴っている',flat:'音が低くなっている（圧が強い）',surface:'うわすべり（圧が足りない）',
   raucous:'つぶれ（圧が強すぎる）',stuck:'弦が止まっている（圧が強すぎる）'}
-let candidate,since
+let candidate,since,sure=0
 function receive(m){
   if(m.type==='ended'){if(piece&&m.id===playId)restore();return}
   if(m.type==='snap'){
@@ -442,7 +442,8 @@ function receive(m){
   if(piece&&m.perf){show(m.string,m.stop);pos=m.perf.pos}
   if(m.regime!==candidate){candidate=m.regime;since=performance.now()}
   if(m.force<.02)$('status').textContent=''
-  else if(candidate in words && performance.now()-since>=150)$('status').textContent=words[candidate]
+  else if(performance.now()-since>=150){sure=performance.now();$('status').textContent=words[candidate]}
+  else if(performance.now()-sure>500)$('status').textContent='' // 定まらない間は、古い言葉を残さない
 }
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 function fit(){
