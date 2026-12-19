@@ -40,18 +40,15 @@ for(const file of ['engine','performer','worklet']) fetch('./'+file+'.js').catch
 let woodLoad
 const wood=()=>woodLoad??=loadBody('wood').catch(e=>{woodLoad=null;throw e})
 async function discover(){
-  // 開発用サーバが一覧を返すときは、未生成ファイルを要求しない。
   if(bodies.size===4&&schelleng)return
-  const html=await fetch('data/',{cache:'no-store'}).then(r=>r.text()).catch(()=>'')
-  const available=file=>!html.includes('href="geometry.json"') || html.includes('href="'+file+'"')
   for(const key of Object.keys(materials)){
-    if(key==='wood'||bodies.has(key)||!available('body_'+key+'.json')||!available('modes_'+key+'.bin')) continue
+    if(key==='wood'||bodies.has(key)) continue
     loadBody(key).then(()=>{
       const item=$('menu').querySelector('[data-value="'+key+'"]')
       if(item) item.disabled=false
     }).catch(()=>{})
   }
-  if(!schelleng && available('schelleng.json')){
+  if(!schelleng){
     try {schelleng=await json('schelleng.json');$('region').hidden=false} catch {}
   }
 }
