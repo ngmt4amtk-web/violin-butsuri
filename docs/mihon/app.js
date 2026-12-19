@@ -1,6 +1,8 @@
 import { roomIR } from './room.js'
 import { createViolinView } from './view3d.js'
 import { drawGraphs } from './ui/graphs.js'
+import { createTrouble } from './ui/trouble.js'
+import { makeCoach } from './coach.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (v,a=0,b=1) => Math.max(a,Math.min(b,v))
@@ -9,10 +11,11 @@ const materials = {wood:'木',gold:'14金',aluminium:'アルミ',glass:'ガラ�
 const rooms = {none:'なし',room:'部屋',hall:'ホール'}
 const cameras = {whole:'全体',bridge:'駒',body:'胴',contact:'接点'}
 const bodies = new Map()
-let material='wood', room='hall', camera=innerHeight<500&&innerWidth>innerHeight?'bridge':'whole', equal=false, schelleng
+let material='wood', room='hall', camera=innerHeight<500&&innerWidth>innerHeight?'bridge':'whole', equal=false, coaches={}
 let view, ctx, node, limiter, wet, starting, pending=[]
 let string=2, stop=0, pos=.44, beta=.1, speed=0, force=0, piece=null
 let playId=0, viewing=false
+let trouble
 let meter, snap, reference=0, phase=0, shape=new Float32Array(72), q=new Float32Array(40)
 const json = async path => {
   const res=await fetch('data/'+path)
@@ -36,20 +39,17 @@ async function loadBody(key){
   bodies.set(key,{body,modes:{...body.grid,K,top,back}})
 }
 // 初回入力の前にモジュールをブラウザのキャッシュに入れておく。
-for(const file of ['engine','performer','worklet']) fetch('./'+file+'.js').catch(()=>{})
+for(const file of ['engine','performer','student','worklet']) fetch('./'+file+'.js').catch(()=>{})
 let woodLoad
 const wood=()=>woodLoad??=loadBody('wood').catch(e=>{woodLoad=null;throw e})
 async function discover(){
-  if(bodies.size===4&&schelleng)return
+  if(bodies.size===4)return
   for(const key of Object.keys(materials)){
     if(key==='wood'||bodies.has(key)) continue
     loadBody(key).then(()=>{
       const item=$('menu').querySelector('[data-value="'+key+'"]')
       if(item) item.disabled=false
     }).catch(()=>{})
-  }
-  if(!schelleng){
-    try {schelleng=await json('schelleng.json');$('region').hidden=false} catch {}
   }
 }
 function send(message){
@@ -78,7 +78,7 @@ function acoustics(){
   }
 }
 async function connect(){
-  for(const file of ['engine','performer','worklet']) await ctx.audioWorklet.addModule('./'+file+'.js')
+  for(const file of ['engine','performer','student','worklet']) await ctx.audioWorklet.addModule('./'+file+'.js')
   await wood()
   node=new AudioWorkletNode(ctx,'violin-body',{numberOfInputs:0,outputChannelCount:[2],
     processorOptions:{body:bodies.get(material).body}})
@@ -219,11 +219,10 @@ function driver(){
 function bow(){
   force=0
   if(holds.size){
-    const auto=enabled('follow'), p=+$('pressure').value
-    const mid=[1,.9,.8,.65][string]
-    let k=p<.5?.12*(mid/.12)**(2*p):mid*(3.2/mid)**(2*p-1)
-    if(auto && performance.now()-attack<80)k*=[1.35,1.2,1.05,1.43][string]
-    force=Math.min(6,[.342,.224,.187,.173][string]*k*(auto?Math.max(.04,Math.abs(speed))/beta:3))
+    // つまみの真ん中は鳴る幅の中ほど、下の端は足りない側、上の端は強すぎる側。自動を切ると、30cm/秒・弦長の1/10 で合う圧のまま動かない
+    const auto=enabled('follow'), v=auto?Math.abs(speed):.3, b=auto?beta:.1
+    const at=1.8*$('pressure').value-.4
+    force=Math.min(6,coaches[material]?.forceAt({string,stop,beta:b,speed:v},at) ?? 3*[.342,.224,.187,.173][string]*v/b*3**(at-.5))
   }
   send({type:'bow',string,speed,force,beta})
 }
@@ -314,11 +313,13 @@ function restore(){
   show(string,stop)
 }
 function takeover(){
+  trouble?.close()
   if(!piece)return
   send({type:'stop'})
   restore()
 }
 function play(key){
+  trouble?.close()
   halt()
   piece=key
   playId++
@@ -335,9 +336,9 @@ window.addEventListener('pointerdown',()=>tabbed=false,true)
 window.onkeydown=e=>{
   if(e.code==='Tab')tabbed=true
   if(tabbed&&(e.target.matches('input')&&e.code.startsWith('Arrow')||e.target.matches('button:not(#down,#up,.row button)')&&e.code==='Space'))return
-  if($('guide').open||e.metaKey||e.ctrlKey||e.altKey)return
+  if($('guide').open||trouble?.picking||e.metaKey||e.ctrlKey||e.altKey)return
   const code=e.code, n='AWSEDFTGYHUJK'.indexOf(code.slice(3))
-  if(code==='Escape'){dismiss();return}
+  if(code==='Escape'){trouble?.close();dismiss();return}
   if(code in directions){
     e.preventDefault()
     if(!e.repeat)begin(code,{dir:directions[code]})
@@ -404,6 +405,7 @@ popup('material',()=>{
     view?.setMaterial(key)
     view?.setModes(modes)
     send({type:'body',body})
+    trouble.refresh()
     gain()
   },key=>bodies.has(key))
   menu.append(document.createElement('hr'))
@@ -413,6 +415,7 @@ popup('room',()=>options(rooms,room,v=>{room=v;$('room').textContent=rooms[v];ac
 popup('camera',()=>options(cameras,camera,v=>{camera=v;$('camera').textContent=cameras[v];view?.setView(v)}))
 popup('demo',()=>options({open:'開放弦',scale:'音階',largo:'ラルゴ',bach:'バッハ'},piece,play))
 $('demo').addEventListener('click',e=>{
+  trouble?.close()
   if(piece){e.stopImmediatePropagation();takeover();dismiss()}
 },true)
 $('mechanism').onclick=()=>{
@@ -420,11 +423,20 @@ $('mechanism').onclick=()=>{
   dismiss()
   $('charts').classList.toggle('open',!open)
   $('mechanism').setAttribute('aria-expanded',!open)
-  if(!schelleng)discover()
+  discover()
 }
 $('closeGraphs').onclick=dismiss
 $('help').onclick=()=>{dismiss();$('guide').showModal()}
 $('close').onclick=()=>$('guide').close()
+
+const tables=json('playable.json').then(t=>{
+  for(const key in t)coaches[key]=makeCoach(t[key])
+  $('region').hidden=false
+})
+trouble=createTrouble({send,ready:tables,getCoach:()=>coaches[material]??coaches.wood,prepare:()=>{silence();unlock()},restore,dismiss,
+  getSelection:()=>({string,stop}),
+  setSelection:(i,r)=>{string=i;stop=r;show(i,r)}
+})
 
 const words={idle:'',start:'',helmholtz:'よく鳴っている',flat:'音が低くなっている（圧が強い）',surface:'うわすべり（圧が足りない）',
   raucous:'つぶれ（圧が強すぎる）',stuck:'弦が止まっている（圧が強すぎる）'}
@@ -439,7 +451,7 @@ function receive(m){
   }
   if(m.type!=='meter')return
   window.meter=meter=m
-  if(piece&&m.perf){show(m.string,m.stop);pos=m.perf.pos}
+  if((piece||trouble?.active&&m.perf?.stroke)&&m.perf){show(m.string,m.stop);pos=m.perf.pos}
   if(m.regime!==candidate){candidate=m.regime;since=performance.now()}
   if(m.force<.02)$('status').textContent=''
   else if(performance.now()-since>=150){sure=performance.now();$('status').textContent=words[candidate]}
@@ -456,7 +468,7 @@ function frame(t){
   if(driver()?.dir && t-attack<25){requestAnimationFrame(frame);return}
   const dt=Math.max(0,(t-last)/1000)
   last=t
-  const m=piece&&meter?.perf?meter:{string,stop,beta,force}
+  const m=(piece||trouble?.active&&meter?.perf?.stroke)&&meter?.perf?meter:{string,stop,beta,force}
   const on=m.force>.001
   const amp=on&&Math.abs(m.speed??speed)>.001?1:meter?.rms>1e-5?clamp(meter.rms/reference):0
   if(amp)phase=(phase+dt/1.2)%1
@@ -481,7 +493,7 @@ function frame(t){
     view.render(reduce.matches?10:dt)
     window.viewReady=true
   }
-  if($('charts').offsetWidth)drawGraphs(snap,meter,schelleng?.[material],phase)
+  if($('charts').offsetWidth)drawGraphs(snap,meter,coaches[material],phase)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

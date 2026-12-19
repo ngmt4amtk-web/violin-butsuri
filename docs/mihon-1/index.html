@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="弓の速さと圧、駒からの位置を変えて弾く物理モデルのバイオリン">
+<meta name="keywords" content="バイオリン,物理モデル,運弓">
+<meta name="author" content="Claude Code, Codex">
+<title>バイオリン ｜ 弓と弦</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script src="performer.js" defer></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<canvas id="stage" aria-label="バイオリンを回す・拡大する"></canvas>
+<header>
+<button id="material" aria-label="材質">木</button>
+<button id="room" aria-label="部屋">ホール</button>
+<button id="camera" aria-label="見方">全体</button>
+<button id="demo">お手本</button>
+<button id="mechanism">しくみ</button>
+<button id="help" aria-label="使い方">?</button>
+</header>
+<main>
+<section id="scene">
+<div id="hint">さわると鳴ります</div>
+<div id="readout"><span id="note">A</span><span id="cents">0 ¢</span><span id="status"></span></div>
+<small id="slow"></small>
+</section>
+<div id="console">
+<section id="left">
+<div id="board"></div>
+<div class="switches">
+<button id="tune" aria-pressed="true">音程を助ける</button>
+<button id="follow" aria-pressed="true">圧を速さに合わせる</button>
+<button id="pizz" aria-pressed="false">はじく</button>
+</div>
+</section>
+<section id="right">
+<div id="bow">
+<div id="field" role="application" aria-label="左右にこすって弾く。下ほど駒寄り"><div id="hair"></div></div>
+<label id="weight">圧<input type="range" min="0" max="1" step=".005" value=".5" id="pressure"></label>
+</div>
+<div id="transport">
+<button id="down"><b>⊓</b>ダウン</button>
+<button id="up"><b>V</b>アップ</button>
+<label id="velocity">速さ <output id="rate">30 cm/秒</output><input type="range" min="5" max="80" value="30" id="speed"></label>
+</div>
+</section>
+</div>
+</main>
+<aside id="charts">
+<button id="closeGraphs" aria-label="しくみを閉じる">×</button>
+<div><h2>弓と弦の一周期</h2><canvas id="wave"></canvas></div>
+<div id="region" hidden><h2>よく鳴る範囲</h2><canvas id="map"></canvas></div>
+</aside>
+<div id="menu" hidden></div>
+<dialog id="guide">
+<button id="close" aria-label="閉じる">×</button>
+<h2>使い方</h2>
+<p>指板で音を選び、弓の場を左右にこすります。下ほど駒に近づきます。ダウン・アップは押したままで弓が返ります。</p>
+<p>音程の補助は触れた瞬間だけ。指を滑らせて音程を揺らせます。圧の自動調整を切ると、速さや位置を変えても力は一定です。</p>
+<p>「はじく」を入れると指板でピチカート。楽器はドラッグで回転、ピンチで拡大できます。</p>
+<h2>鍵盤</h2>
+<p>1〜4　E・A・D・G 線<br>A W S E D F T G Y H U J K　開放から半音ずつ<br>スペース・→　ダウン　　←　アップ<br>↑ ↓　圧　　[ ]　駒からの距離<br>P　お手本の再生・停止</p>
+<section id="about">
+<h2>計算していること</h2>
+<p>録音した音は使っていません。弓が弦をつかんで離す動きを、音の1標本につき2回、1秒に9万回ほど計算しています。</p>
+<ul>
+<li><b>弓と弦</b>　松脂は、すべると熱を持ってすべりやすくなり、止まると冷えてまたつかみます。その熱を追いながら、つかむ・すべるを決めます。弦のねじれも解きます。</li>
+<li><b>駒と胴</b>　表板・裏板・横板・魂柱・バスバーを約6,600個の点に分け、板の揺れ方を先に計算しました。木の胴では、約290通りの揺れを足し合わせて鳴らします。</li>
+<li><b>空気</b>　f字孔を出入りする空気の共鳴と、胴の面から1m先へ届く音の圧力を計算します。</li>
+<li><b>材質</b>　形と厚みは同じまま、胴・ネック・駒の重さと硬さ、揺れの消えやすさを替えて計算し直しました。14金のバイオリンは約7.5kgです。</li>
+<li><b>画面の動き</b>　弦・駒・胴の動きは、鳴っている音と同じ計算の値です。見えるように、弦は7倍、駒と胴は120倍に大きくし、時間は数百分の1に遅くしています。1周期を写し取って繰り返し見せ、1秒に何度か新しい周期に取り替えます。</li>
+</ul>
+<h2>近似していること</h2>
+<ul>
+<li>弓の毛の幅は0とし、1点で弦に触れるとみなします。弦の曲げの硬さによる倍音のずれは省いています。</li>
+<li>弦の高さは、弓で弾いた時に合うよう弦ごとに調律しています。</li>
+<li>14金などの音の大きさは、「聞こえる大きさにそろえる」を選ぶと実際より持ち上がります。</li>
+<li>高い音の放射は計算だけでは弱く出るため、本物の録音の平均に合わせて5〜9dB持ち上げています。</li>
+<li>特定の音だけ裏返る「ウルフ」を抑えるため、強すぎる共鳴の減衰を増やしています。</li>
+<li>顎当て・テールピース・持つ手の影響と、胴の中の高い空気の共鳴は入れていません。</li>
+<li>ホールの響きは、壁の反射の計算と、乱数で作った残響の組み合わせです。</li>
+</ul>
+<p>比較に使った本物の音：アイオワ大学 Musical Instrument Samples（無響室の録音）。3Dの表示：three.js（MIT License）。</p>
+</section>
+</dialog>
+</body>
+</html>

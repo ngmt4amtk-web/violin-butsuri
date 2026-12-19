@@ -104,64 +104,56 @@ function logFraction(value, min, max) {
   return Math.log(value / min) / Math.log(max / min);
 }
 
-function binEdge(positions, index) {
-  if (index === 0) return 0;
-  if (index === positions.length) return 1;
-  return (positions[index - 1] + positions[index]) / 2;
-}
-
-function drawMap({ ctx, width, height }, data, meter) {
-  const { N, beta, v, grid } = data;
+// 今の弦・指・弓の速さで鳴る圧の帯。横が駒からの距離、縦が圧
+function drawMap({ ctx, width, height }, coach, meter, string) {
   const left = 30, right = width - 24, top = 19, bottom = height - 18;
-  const x = (f) => left + (right - left) * f;
-  const y = (f) => bottom - (bottom - top) * f;
-  const forceFraction = (force) => logFraction(force, N[0], N[N.length - 1]);
-  const betaFraction = (value) => logFraction(value, beta[0], beta[beta.length - 1]);
-  const forces = N.map(forceFraction);
-  const places = beta.map(betaFraction);
+  const B = [.05, .2], N = [.03, 8];
+  const x = (beta) => left + (right - left) * Math.max(0, Math.min(1, logFraction(beta, ...B)));
+  const y = (force) => bottom - (bottom - top) * Math.max(0, Math.min(1, logFraction(force, ...N)));
+  const moving = Math.abs(meter?.speed) > .02 && meter.force > .02;
+  const speed = moving ? Math.abs(meter.speed) : .3, stop = meter?.stop || 0;
 
   ctx.fillStyle = 'rgba(234, 195, 130, 0.38)';
-  grid.forEach((row, i) => {
-    const high = y(binEdge(forces, i + 1));
-    const low = y(binEdge(forces, i));
-    row.forEach((regime, j) => {
-      if (regime !== 1) return;
-      const start = x(binEdge(places, j));
-      const end = x(binEdge(places, j + 1));
-      ctx.fillRect(start, high, end - start, low - high);
-    });
-  });
+  // 鳴る範囲が続く所ごとに、1つの形で塗る
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      ctx.beginPath();
+      for (const [px, , high] of run) ctx.lineTo(px, high);
+      for (const [px, low] of run.reverse()) ctx.lineTo(px, low);
+      ctx.fill();
+    }
+    run = [];
+  };
+  for (let i = 0, n = 40; i <= n; i++) {
+    const beta = B[0] * (B[1] / B[0]) ** (i / n), r = coach.range(string, stop, beta, speed);
+    if (r) run.push([x(beta), y(r[0]), y(r[1])]); else flush();
+  }
+  flush();
 
   ctx.lineWidth = 1;
   ctx.strokeStyle = rule;
   ctx.strokeRect(left, top, right - left, bottom - top);
-  text(ctx, `力 (N)  ${Math.round(v * 100)} cm/秒換算`, left, 7);
-  text(ctx, N[N.length - 1], left - 4, top + 3, 'right');
+  text(ctx, `力 (N)  ${Math.round(speed * 100)} cm/秒`, left, 7);
+  text(ctx, N[1], left - 4, top + 3, 'right');
   text(ctx, N[0], left - 4, bottom - 2, 'right');
-  text(ctx, beta[0], left, height - 6, 'center');
+  text(ctx, B[0], left, height - 6, 'center');
   text(ctx, '駒からの距離 β', (left + right) / 2, height - 6, 'center');
-  text(ctx, beta[beta.length - 1], right, height - 6, 'center');
-
-  const speed = Math.abs(meter?.speed);
-  if (!(speed > 0 && meter.force > .02 && meter.beta > 0)) return;
-  const place = betaFraction(meter.beta);
-  const force = forceFraction(meter.force * v / speed);
-  const clamp = (value) => Math.max(0, Math.min(1, value));
-  const outside = place < 0 || place > 1 || force < 0 || force > 1;
+  text(ctx, B[1], right, height - 6, 'center');
+  if (!moving) return;
   ctx.beginPath();
-  ctx.arc(x(clamp(place)), y(clamp(force)), 3.5, 0, 2 * Math.PI);
+  ctx.arc(x(meter.beta), y(meter.force), 3.5, 0, 2 * Math.PI);
   ctx.fillStyle = ivory;
   ctx.fill();
   ctx.strokeStyle = '#37291d';
   ctx.stroke();
-  text(ctx, meter.stop > .001 ? '開放弦での目安' : outside ? '範囲外' : '現在', right, 7, 'right', ivory);
+  text(ctx, '現在', right, 7, 'right', ivory);
 }
 
-export function drawGraphs(snap, meter, schelleng, phase) {
+export function drawGraphs(snap, meter, coach, phase) {
   const wave = surface('wave');
   if (wave) drawWave(wave, snap, phase);
-  const data = schelleng?.strings[meter?.string ?? snap?.string ?? 2];
-  if (!data) return;
+  if (!coach) return;
   const map = surface('map');
-  if (map) drawMap(map, data, meter);
+  if (map) drawMap(map, coach, meter, meter?.string ?? snap?.string ?? 2);
 }

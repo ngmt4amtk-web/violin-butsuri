@@ -32,7 +32,7 @@ class Performer{constructor(name,opt){Object.assign(this,compile(name));this.i=0
     // 弾き始め: 弦ごとに、速さの立ち上げ（約25ミリ秒）に見合う力で噛ませ、鳴ったら力を抜く（att.mjs の結果）
     const X={c0:1,cr:.01,ck:1.3,hold:.03},rise=cross?X.cr:.024,env=Math.max(0,Math.min(1,cross?X.c0+(1-X.c0)*au/rise:gu/rise,gr/(short?.025:.05)));
     const swell=long?.84+.28*Math.sin(Math.PI*Math.min(1,gu/n.gl)):1,v=(.16+.42*f)*swell*(1+.04*this.n1)*(short?.95:1),beta=n.b||(.112-.026*f);
-    const kA=[1.36,1.1,.84,.62][n.s],kS=(.66+.28*f)*[1.15,1,.92,.78][n.s],mix=Math.max(0,Math.min(1,(au-X.hold)/.12)),F=(cross&&au<X.hold?X.ck:1)*[.342,.224,.187,.173][n.s]*v/beta*(kA+(kS-kA)*mix)*(1+.05*this.n2);
+    const kA=[1.36,1.1,.84,.62][n.s],kS=(.66+.28*f)*[1.15,1,.92,.78][n.s],mix=Math.max(0,Math.min(1,(au-X.hold)/.12)),F=(cross&&au<X.hold?X.ck:1)*1.6*[.342,.224,.187,.173][n.s]*v/beta*(kA+(kS-kA)*mix)*(1+.05*this.n2);
     const on=t>=E[0].t-.02&&t<E[E.length-1].t+E[E.length-1].dur;
     e.bow({string:n.s,speed:on?n.dir*v*env:0,force:on?F*(this.i===E.length-1&&gr<.05?Math.max(0,gr/.05):1):0,beta});
     const vd=n.vib===undefined?1:n.vib,vg=vd*Math.max(0,Math.min(1,(u-.09)/.22))*Math.min(1,Math.max(0,(n.dur-u)/.08)),cents=17*vg*Math.sin(2*Math.PI*(5.7+.25*this.n2)*u)-5*vg;

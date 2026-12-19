@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script src="performer.js" defer></script>
+<script src="student.js" defer></script>
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -19,6 +20,7 @@
 <button id="material" aria-label="材質">木</button>
 <button id="room" aria-label="部屋">ホール</button>
 <button id="camera" aria-label="見方">全体</button>
+<button id="trouble" hidden>変な音</button>
 <button id="demo">お手本</button>
 <button id="mechanism">しくみ</button>
 <button id="help" aria-label="使い方">?</button>
@@ -30,6 +32,16 @@
 <small id="slow"></small>
 </section>
 <div id="console">
+<section id="troublePanel" hidden aria-label="変な音の操作">
+<div class="trouble-heading"><h2 id="troubleName"></h2><button id="troubleClose" aria-label="変な音を閉じる">×</button></div>
+<p id="troubleWhy"></p>
+<div class="trouble-play"><button id="troubleBad" aria-pressed="true">変な音</button><button id="troubleFixed" aria-pressed="false">直した音</button><button id="troublePlay">止める</button></div>
+<div id="troubleFixes"></div>
+<div id="troubleSliders"></div>
+<p id="troubleAdvice" role="status"></p>
+<div id="troubleExtra"></div>
+<div class="trouble-notes"><div id="troubleStrings" role="group" aria-label="弦"></div><div id="troubleFingers" role="group" aria-label="指"></div></div>
+</section>
 <section id="left">
 <div id="board"></div>
 <div class="switches">
@@ -57,19 +69,22 @@
 <div id="region" hidden><h2>よく鳴る範囲</h2><canvas id="map"></canvas></div>
 </aside>
 <div id="menu" hidden></div>
+<dialog id="troublePicker" aria-label="変な音を選ぶ"><button id="troublePickerClose" aria-label="症状の一覧を閉じる">×</button><div id="troubleCases"></div></dialog>
 <dialog id="guide">
 <button id="close" aria-label="閉じる">×</button>
 <h2>使い方</h2>
 <p>指板で音を選び、弓の場を左右にこすります。下ほど駒に近づきます。ダウン・アップは押したままで弓が返ります。</p>
 <p>音程の補助は触れた瞬間だけ。指を滑らせて音程を揺らせます。圧の自動調整を切ると、速さや位置を変えても力は一定です。</p>
 <p>「はじく」を入れると指板でピチカート。楽器はドラッグで回転、ピンチで拡大できます。</p>
+<h2>変な音</h2>
+<p>「変な音」を開いて症状を選ぶと、その弾き方の音が計算で鳴ります。つまみで圧・速さ・位置を動かすと、何が足りないかが出ます。「直した音」と聴き比べられます。</p>
 <h2>鍵盤</h2>
 <p>1〜4　E・A・D・G 線<br>A W S E D F T G Y H U J K　開放から半音ずつ<br>スペース・→　ダウン　　←　アップ<br>↑ ↓　圧　　[ ]　駒からの距離<br>P　お手本の再生・停止</p>
 <section id="about">
 <h2>計算していること</h2>
 <p>録音した音は使っていません。弓が弦をつかんで離す動きを、音の1標本につき2回、1秒に9万回ほど計算しています。</p>
 <ul>
-<li><b>弓と弦</b>　松脂は、すべると熱を持ってすべりやすくなり、止まると冷えてまたつかみます。その熱を追いながら、つかむ・すべるを決めます。弦のねじれも解きます。</li>
+<li><b>弓と弦</b>　弓の毛は幅10mmの帯として、3〜10か所で弦に触れます。松脂は、すべると熱を持ってすべりやすくなり、止まると冷えてまたつかみます。その熱を追いながら、つかむ・すべるを決めます。弦のねじれも解きます。</li>
 <li><b>駒と胴</b>　表板・裏板・横板・魂柱・バスバーを約6,600個の点に分け、板の揺れ方を先に計算しました。木の胴では、約290通りの揺れを足し合わせて鳴らします。</li>
 <li><b>空気</b>　f字孔を出入りする空気の共鳴と、胴の面から1m先へ届く音の圧力を計算します。</li>
 <li><b>材質</b>　形と厚みは同じまま、胴・ネック・駒の重さと硬さ、揺れの消えやすさを替えて計算し直しました。14金のバイオリンは約7.5kgです。</li>
@@ -77,14 +92,18 @@
 </ul>
 <h2>近似していること</h2>
 <ul>
-<li>弓の毛の幅は0とし、1点で弦に触れるとみなします。弦の曲げの硬さによる倍音のずれは省いています。</li>
-<li>弦の高さは、弓で弾いた時に合うよう弦ごとに調律しています。</li>
+<li>つぶれる手前の圧は、弓を機械で動かして測った論文の値（D線・E線、毎秒5〜20cm）にほぼ合います。うわすべりになる軽い側の圧は、D線を毎秒20cmで弾く時に約3倍、E線で約2倍、実測より大きく出ます。本物はもう少し軽い圧でも鳴ります。</li>
+<li>圧が強すぎて音が下がる量は、実測（最大で半音の4分の3ほど）より大きめに出ます。</li>
+<li>弦の曲げの硬さによる倍音のずれは省いています。</li>
+<li>音の高さは、弓で弾いた時に合うよう、弦と指の位置ごとに指の置き場所を補正しています。はじく時は補正を外します。</li>
+<li>「変な音」の助言は、弦・指・弓の速さ・位置・圧を変えて先に計算した「鳴る範囲の表」から出しています。原因を圧・速さ・位置などに絞った見方で、生徒さんの本当の原因を決めるものではありません。</li>
 <li>14金などの音の大きさは、「聞こえる大きさにそろえる」を選ぶと実際より持ち上がります。</li>
 <li>高い音の放射は計算だけでは弱く出るため、本物の録音の平均に合わせて5〜9dB持ち上げています。</li>
 <li>特定の音だけ裏返る「ウルフ」を抑えるため、強すぎる共鳴の減衰を増やしています。</li>
 <li>顎当て・テールピース・持つ手の影響と、胴の中の高い空気の共鳴は入れていません。</li>
 <li>ホールの響きは、壁の反射の計算と、乱数で作った残響の組み合わせです。</li>
 </ul>
+<p>圧の比較に使った論文：Schoonderwaldt, Guettler, Askenfelt「Schelleng in retrospect」（ISMA 2007）。</p>
 <p>比較に使った本物の音：アイオワ大学 Musical Instrument Samples（無響室の録音）。3Dの表示：three.js（MIT License）。</p>
 </section>
 </dialog>
